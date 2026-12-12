@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useApp, Order, LabResultRow, generateId } from '../context/AppContext';
+import { useApp, Order, LabResultRow, generateId, LAB_REFERENCE_RANGES } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { TestTube, Search, FlaskConical, AlertTriangle, CheckCircle, FileText, Wrench, PackagePlus } from 'lucide-react';
@@ -67,6 +67,15 @@ export default function LabPage() {
   }, [registerPage, unregisterPage, paidOrders]);
 
   const addLabRow = () => setLabResultRows([...labResultRows, { param: '', result: '', unit: '', reference: '', flag: 'normal' }]);
+  // Fix #11 : auto-remplit les références depuis la base de valeurs normales
+  const autoFillReference = (index: number, param: string) => {
+    const ref = LAB_REFERENCE_RANGES[param.trim()];
+    if (ref) {
+      setLabResultRows(prev => prev.map((row, i) =>
+        i === index ? { ...row, unit: ref.unit, reference: ref.range } : row
+      ));
+    }
+  };
   const updateLabRow = (index: number, field: keyof LabResultRow, value: string) => {
     const newRows = [...labResultRows];
     // Fix D3 : le flag est une union littérale — cast typé à l'écriture
@@ -318,7 +327,7 @@ export default function LabPage() {
              {labResultRows.map((row, idx) => (
                 <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded-lg border border-slate-200">
                    <div className="col-span-1 md:col-span-4">
-                      <Input value={row.param} onChange={e => updateLabRow(idx, 'param', e.target.value)} placeholder="Ex: Hémoglobine" className="h-9 bg-white" />
+                      <Input value={row.param} onChange={e => { updateLabRow(idx, 'param', e.target.value); autoFillReference(idx, e.target.value); }} placeholder="Ex: Hémoglobine" className="h-9 bg-white" />
                    </div>
                    <div className="col-span-1 md:col-span-2">
                       <Input value={row.result} onChange={e => updateLabRow(idx, 'result', e.target.value)} placeholder="Valeur" className={`h-9 bg-white font-bold ${row.flag !== 'normal' ? 'text-red-600' : ''}`} />

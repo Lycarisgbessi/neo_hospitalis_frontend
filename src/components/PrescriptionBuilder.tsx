@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { Textarea } from './ui/Textarea';
 import { Badge } from './ui/Badge';
-import { Plus, Trash2, Printer, Check, X, FileText, Pill, TestTube, Syringe, HeartPulse, Activity } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { Plus, Trash2, Printer, Check, X, FileText, Pill, TestTube, Syringe, HeartPulse, Activity, AlertTriangle } from 'lucide-react';
+import { useApp, ALLERGY_CROSS_REACTIONS } from '../context/AppContext';
 
 interface PrescriptionBuilderProps {
   type: 'pharmacy' | 'lab' | 'imagerie' | 'nursing' | null;
@@ -18,7 +18,7 @@ interface PrescriptionBuilderProps {
 interface Medication { name: string; dosage: string; form: string; frequency: string; duration: string; instructions: string; }
 
 export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, patientAge, patientGender }: PrescriptionBuilderProps) {
-  const { currentUser, hospitalProfile } = useApp();
+  const { currentUser, hospitalProfile, patients, consultations } = useApp();
   const [medications, setMedications] = useState<Medication[]>([{ name: '', dosage: '', form: '', frequency: '', duration: '', instructions: '' }]);
   const [labTests, setLabTests] = useState<string[]>([]);
   const [otherLabTests, setOtherLabTests] = useState('');
@@ -27,6 +27,34 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
   const [imagerieIndication, setImagerieIndication] = useState('');
   const [nursingCare, setNursingCare] = useState('');
   const [fee, setFee] = useState('');
+
+  // Fix #12 : vérification allergies croisées contre les médicaments prescrits
+  const allergies = useMemo(() => {
+    const pat = patients.find(p => p.name === patientName);
+    // Les allergies sont dans les consultations antérieures du patient
+    if (!pat?.history?.length) return '';
+    const lastCons = [...pat.history].reverse()
+      .map(id => consultations.find(c => c.id === id))
+      .find(c => c?.historyCards?.allergies?.trim());
+    return lastCons?.historyCards?.allergies || '';
+  }, [patients, patientName, consultations]);
+
+  const allergyWarnings = useMemo(() => {
+    if (!allergies.trim() || type !== 'pharmacy') return [];
+    const alerts: { allergen: string; drug: string }[] = [];
+    const lowerMeds = medications.map(m => `${m.name} ${m.dosage}`).join(' ').toLowerCase();
+    if (!lowerMeds.trim()) return alerts;
+    for (const [allergen, crossList] of Object.entries(ALLERGY_CROSS_REACTIONS)) {
+      if (allergies.toLowerCase().includes(allergen.split(' ')[0])) {
+        for (const cross of crossList) {
+          if (lowerMeds.includes(cross)) {
+            alerts.push({ allergen, drug: cross });
+          }
+        }
+      }
+    }
+    return alerts;
+  }, [allergies, type, medications]);
 
   if (!type) return null;
 
@@ -86,6 +114,20 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Fix #12 : alertes allergies croisées */}
+          {allergyWarnings.length > 0 && (
+            <div className="p-4 bg-red-50 border-2 border-red-300 rounded-xl space-y-1.5 animate-in fade-in duration-200">
+              <p className="font-bold text-red-800 text-sm flex items-center">
+                <AlertTriangle className="w-4 h-4 mr-2" /> Alertes allergies croisées
+              </p>
+              {allergyWarnings.map((w, i) => (
+                <p key={i} className="text-sm text-red-700 font-medium">
+                  Patient allergique à « {w.allergen} » — « {w.drug} » est dans la prescription !
+                </p>
+              ))}
+            </div>
+          )}
+
           {/* Content specific to type */}
           {type === 'pharmacy' && (
             <div className="space-y-6">
