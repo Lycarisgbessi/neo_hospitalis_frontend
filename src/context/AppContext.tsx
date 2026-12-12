@@ -28,6 +28,68 @@ export const INSURANCE_CATALOG: Record<string, number> = {
   'SUNU': 60
 };
 
+/** Fix #11 : références des valeurs normales par paramètre de biologie (ISO 15189). */
+export const LAB_REFERENCE_RANGES: Record<string, { unit: string; range: string; min?: number; max?: number }> = {
+  'Hémoglobine': { unit: 'g/dL', range: '12.0 - 16.0', min: 12, max: 16 },
+  'Leucocytes': { unit: '/mm³', range: '4000 - 10000', min: 4000, max: 10000 },
+  'Plaquettes': { unit: '/mm³', range: '150000 - 400000', min: 150000, max: 400000 },
+  'Glycémie à jeun': { unit: 'g/dL', range: '0.70 - 1.10', min: 0.7, max: 1.1 },
+  'Créatininémie': { unit: 'mg/L', range: '7 - 13', min: 7, max: 13 },
+  'Urée': { unit: 'g/L', range: '0.20 - 0.45', min: 0.2, max: 0.45 },
+  'ASAT': { unit: 'UI/L', range: '10 - 40', min: 10, max: 40 },
+  'ALAT': { unit: 'UI/L', range: '10 - 40', min: 10, max: 40 },
+  'Bilan ferrique': { unit: 'µg/dL', range: '60 - 170', min: 60, max: 170 },
+  'Calcémie': { unit: 'mmol/L', range: '2.20 - 2.60', min: 2.2, max: 2.6 },
+  'Natrémie': { unit: 'mmol/L', range: '136 - 145', min: 136, max: 145 },
+  'Kalémie': { unit: 'mmol/L', range: '3.5 - 5.0', min: 3.5, max: 5.0 },
+  'CRP': { unit: 'mg/L', range: '< 5', max: 5 },
+  'TP': { unit: '%', range: '70 - 100', min: 70, max: 100 },
+  'Goutte épaisse': { unit: '', range: 'Négative' },
+  'Test de grossesse (β-HCG)': { unit: '', range: 'Négatif ou Positif' },
+  'Sérologie VIH': { unit: '', range: 'Négatif' },
+  'Albumine': { unit: 'g/L', range: '35 - 50', min: 35, max: 50 },
+  'Triglycérides': { unit: 'g/L', range: '0.45 - 1.50', min: 0.45, max: 1.5 },
+  'Cholestérol total': { unit: 'g/L', range: '1.50 - 2.00', min: 1.5, max: 2.0 },
+};
+
+/** Fix #7 : catalogue des médicaments de la pharmacie interne avec prix unitaire. */
+export const DRUG_CATALOG: Record<string, { price: number; unit: string; category: string }> = {
+  'Paracétamol 500mg': { price: 50, unit: 'comprimé', category: 'Antalgique' },
+  'Paracétamol 1000mg': { price: 100, unit: 'comprimé', category: 'Antalgique' },
+  'Ibuprofène 400mg': { price: 75, unit: 'comprimé', category: 'AINS' },
+  'Diclofénac 50mg': { price: 100, unit: 'comprimé', category: 'AINS' },
+  'Amoxicilline 500mg': { price: 150, unit: 'gélule', category: 'Antibiotique' },
+  'Amoxicilline 1g': { price: 250, unit: 'gélule', category: 'Antibiotique' },
+  'Azithromycine 250mg': { price: 400, unit: 'comprimé', category: 'Antibiotique' },
+  'Ciprofloxacine 500mg': { price: 200, unit: 'comprimé', category: 'Antibiotique' },
+  'Métronidazole 250mg': { price: 80, unit: 'comprimé', category: 'Antibiotique' },
+  'Artéméther-Luméfantrine 20/120': { price: 350, unit: 'dose', category: 'Antipaludique' },
+  'Quinine 400mg': { price: 120, unit: 'comprimé', category: 'Antipaludique' },
+  'Artésunate injectable': { price: 1500, unit: 'flacon', category: 'Antipaludique' },
+  'Fer + Acide folique': { price: 60, unit: 'comprimé', category: 'Supplément' },
+  'Vitamine C 500mg': { price: 40, unit: 'comprimé', category: 'Supplément' },
+  'Omeprazole 20mg': { price: 150, unit: 'gélule', category: 'IPP' },
+  'Diazépam 5mg': { price: 90, unit: 'comprimé', category: 'Anxiolytique' },
+  'Amlodipine 5mg': { price: 180, unit: 'comprimé', category: 'Antihypertenseur' },
+  'Furosémide 40mg': { price: 100, unit: 'comprimé', category: 'Diurétique' },
+  'Insuline rapide': { price: 2500, unit: 'flacon', category: 'Antidiabétique' },
+  'Metformine 500mg': { price: 200, unit: 'comprimé', category: 'Antidiabétique' },
+  'Sérum glucosé 5% 500ml': { price: 500, unit: 'poche', category: 'Perfusion' },
+  'NaCl 0.9% 500ml': { price: 450, unit: 'poche', category: 'Perfusion' },
+  'Ringer Lactate 500ml': { price: 500, unit: 'poche', category: 'Perfusion' },
+  'ORS (SRO)': { price: 25, unit: 'sachet', category: 'Réhydratation' },
+  'Vitamine A 200000 UI': { price: 80, unit: 'capsule', category: 'Supplément' },
+};
+
+/** Fix #12 : classes d'allergies croisées — alerte si prescription contient un allergène connu du patient. */
+export const ALLERGY_CROSS_REACTIONS: Record<string, string[]> = {
+  'pénicilline': ['amoxicilline', 'ampicilline', 'oxacilline', 'pipéracilline', 'ticarcilline'],
+  'sulfamides': ['sulfaméthoxazole', 'cotrimoxazole', 'sulfadiazine'],
+  'AINS (aspirine)': ['ibuprofène', 'diclofénac', 'aspirine', 'kétoprofène', 'naproxène'],
+  'quinine': ['quinidine', 'artéméther'],
+  'iodés': ['produits de contraste iodés', 'povidone iodée'],
+};
+
 export const generateId = (prefix: string) => {
   return `${prefix}-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
 };
@@ -317,6 +379,10 @@ interface AppState {
   getUserById: (id: string) => User | undefined;
   /** Supprime un compte du registre (super_admin uniquement — déconnexion si c'est le sien). */
   deleteAccount: (id: string) => void;
+  /** Fix #6 : marque le patient comme en cours de consultation par le médecin connecté. */
+  startConsultation: (patientId: string) => void;
+  /** Fix #19 : changement de mot de passe par l'utilisateur connecté. */
+  changePassword: (userId: string, oldPwd: string, newPwd: string) => void;
   /** Fix C1 : sortie d'hospitalisation — status treated + entrée de séjour au dossier. */
   dischargePatient: (id: string, note?: string) => void;
   /** Fix C2 : annule un ordre en attente (traçabilité au dossier si patient lié). */
@@ -702,6 +768,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return next;
     });
   };
+  // Fix #6 : marque le patient en cours de consultation (statut 'consultation')
+  const startConsultation = (patientId: string) => {
+    updatePatient(patientId, { status: 'consultation', assignedDoctorId: currentUser?.id });
+  };
+  // Fix #19 : changement de mot de passe par l'utilisateur connecté
+  const changePassword = (userId: string, oldPwd: string, newPwd: string) => {
+    if (newPwd.length < 4) throw new Error('Le nouveau mot de passe doit contenir au moins 4 caractères.');
+    setUsers(prev => prev.map(u => {
+      if (u.id !== userId) return u;
+      if (u.passwordHash !== hashPassword(oldPwd)) throw new Error('Mot de passe actuel incorrect.');
+      return { ...u, passwordHash: hashPassword(newPwd) };
+    }));
+  };
   const addPurchaseOrder = (po: PurchaseOrder) => setPurchaseOrders(prev => [...prev, po]);
   const updatePurchaseOrder = (id: string, updates: Partial<PurchaseOrder>) => setPurchaseOrders(prev => prev.map(po => po.id === id ? { ...po, ...updates } : po));
   const addMaintenanceQuote = (mq: MaintenanceQuote) => setMaintenanceQuotes(prev => [...prev, mq]);
@@ -736,6 +815,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,
+    startConsultation, changePassword,
     resetAllData
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [
