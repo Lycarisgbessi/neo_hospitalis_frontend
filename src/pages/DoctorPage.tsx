@@ -13,7 +13,7 @@ import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsult
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
-import { Stethoscope, ClipboardList, Send, FileText, Activity, Clock, User, HeartPulse, Pill, TestTube, Crosshair, Syringe, AlertCircle, History, Search, Mic, X, CheckCircle2 } from 'lucide-react';
+import { Stethoscope, ClipboardList, Send, FileText, Activity, Clock, User, HeartPulse, Pill, TestTube, Crosshair, Syringe, AlertCircle, History, Search, Mic, X, CheckCircle2, Paperclip } from 'lucide-react';
 
 /** Schéma de structuration de la dictée médicale (médecine générale). */
 const DICTATION_SCHEMA: Record<string, string> = {
@@ -65,6 +65,37 @@ export default function DoctorPage() {
   const [differentialDiagnosis, setDifferentialDiagnosis] = useState('');
   const [finalDiagnosis, setFinalDiagnosis] = useState('');
   const [formError, setFormError] = useState('');
+
+  // Fix #16 : pièces jointes au dossier patient
+  const docInputRef = React.useRef<HTMLInputElement>(null);
+  const attachedDocs = (selectedPatient?.medicalRecords || []).filter(r => r.type === 'document');
+  const handleAttachDocument = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedPatient) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setFormError('Document trop volumineux — 2 Mo maximum.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const data = reader.result as string;
+      updatePatient(selectedPatient.id, {
+        medicalRecords: [
+          ...(selectedPatient.medicalRecords || []),
+          {
+            id: generateId('DOC'),
+            date: new Date().toISOString(),
+            type: 'document',
+            summary: file.name,
+            details: { data, mime: file.type, size: file.size },
+          },
+        ],
+      });
+      setFormError('');
+    };
+    reader.readAsDataURL(file);
+  };
 
   useEffect(() => {
     registerPage(
@@ -520,6 +551,48 @@ export default function DoctorPage() {
                         <div>
                           <RecordsSectionTitle count={selectedPatient.medicalRecords?.length || 0} />
                           <RecordsTimeline records={selectedPatient.medicalRecords} />
+                        </div>
+
+                        {/* Fix #16 : pièces jointes (documents scannés, imageries externes…) */}
+                        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                          <h4 className="font-semibold text-slate-800 text-sm flex items-center mb-1">
+                            <Paperclip className="w-4 h-4 mr-2 text-slate-500" /> Pièces jointes au dossier
+                          </h4>
+                          <p className="text-xs text-slate-500 mb-3">Joignez un document scanné ou une imagerie externe (PDF/JPG/PNG — 2 Mo max).</p>
+                          <input
+                            ref={docInputRef}
+                            type="file"
+                            accept=".pdf,image/jpeg,image/png"
+                            className="hidden"
+                            onChange={handleAttachDocument}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-xl"
+                            onClick={() => docInputRef.current?.click()}
+                          >
+                            <Paperclip className="w-3.5 h-3.5 mr-1.5" /> Joindre un document
+                          </Button>
+                          {attachedDocs.length > 0 && (
+                            <div className="mt-3 space-y-1.5">
+                              {attachedDocs.map(rec => (
+                                <div key={rec.id} className="flex items-center gap-2 text-xs p-2 bg-white rounded-lg border border-slate-200">
+                                  <Paperclip className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  <span className="font-semibold text-slate-700 truncate flex-1">{rec.summary}</span>
+                                  <span className="text-slate-400 shrink-0">{new Date(rec.date).toLocaleDateString('fr-FR')}</span>
+                                  <a
+                                    href={typeof rec.details?.data === 'string' ? rec.details.data : '#'}
+                                    download={rec.summary}
+                                    className="shrink-0 text-[11px] font-semibold text-blue-600 hover:text-blue-800 border border-blue-200 rounded-md px-2 py-0.5 hover:bg-blue-50"
+                                  >
+                                    Ouvrir
+                                  </a>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                      </div>
                   </TabsContent>

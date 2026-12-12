@@ -400,6 +400,9 @@ export const RECORD_TYPE_LABELS: Record<string, string> = {
   accouchement: 'Accouchement',
   hospitalisation: 'Hospitalisation',
   annulation: 'Annulation',
+  renouvellement: 'Renouvellement d\'ordonnance',
+  fusion: 'Fusion de dossier',
+  document: 'Pièce jointe',
 }
 
 interface AppState {
@@ -457,6 +460,8 @@ interface AppState {
   assignBed: (bedId: string, patientId: string) => void;
   /** Fix #9 : libère un lit occupé (sortie manuelle du service d'hospitalisation). */
   releaseBed: (bedId: string) => void;
+  /** Fix #23 : exporte puis purge les dossiers clôturés antérieurs à N jours. */
+  archiveOldData: (days: number) => { patients: number; consultations: number; orders: number; payments: number; json: string } | null;
   /** Fix C2 : rembourse un paiement, restaure les ordres et la consultation due. */
   refundPayment: (id: string) => void;
   /** Sérialise toutes les données locales (hospi_*) en JSON horodaté. */
@@ -868,6 +873,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
       : b));
   };
 
+  // Fix #23 : archivage/rotation — dossiers clôturés (treated) antérieurs au seuil.
+  // Retourne un snapshot JSON téléchargeable puis purge ces entrées de l'état actif.
+  const archiveOldData = (days: number) => {
+    const cutoff = Date.now() - Math.max(1, days) * 86_400_000;
+    const archivedPatients = patients.filter(p =>
+      p.status === 'treated' && p.arrivalTime && new Date(p.arrivalTime).getTime() < cutoff
+    );
+    if (archivedPatients.length === 0) return null;
+    const ids = new Set(archivedPatients.map(p => p.id));
+    const archivedConsultations = consultations.filter(c => ids.has(c.patientId));
+    const archivedOrders = orders.filter(o => ids.has(o.patientId));
+    const archivedPayments = payments.filter(p => ids.has(p.patientId));
+    const json = JSON.stringify({
+      kind: 'hospitalis-archive',
+      version: 1,
+      createdAt: new Date().toISOString(),
+      thresholdDays: days,
+      patients: archivedPatients,
+      consultations: archivedConsultations,
+      orders: archivedOrders,
+      payments: archivedPayments,
+    }, null, 2);
+    // Purge : dossiers archivés + leurs données liées quittent l'état actif
+    setPatients(prev => prev.filter(p => !ids.has(p.id)));
+    setConsultations(prev => prev.filter(c => !ids.has(c.patientId)));
+    setOrders(prev => prev.filter(o => !ids.has(o.patientId)));
+    setPayments(prev => prev.filter(p => !ids.has(p.patientId)));
+    return {
+      patients: archivedPatients.length,
+      consultations: archivedConsultations.length,
+      orders: archivedOrders.length,
+      payments: archivedPayments.length,
+      json,
+    };
+  };
+
   // Fix C2 : remboursement — restaure les ordres payés, la consultation due,
   // et archive l'opération au dossier du patient (traçabilité financière/médicale).
   const refundPayment = (id: string) => {
@@ -921,7 +962,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const addPatient = (patient: Patient) => setPatients(prev => [...prev, patient]);
   const updatePatient = (id: string, updates: Partial<Patient>) => setPatients(prev => prev.map(p => p.id === id ? { ...p, ...updates } : p));
   const addConsultation = (consultation: Consultation) => setConsultations(prev => [...prev, consultation]);
-  const addOrder = (order: Order) => setOrders(prev => [...prev, order]);
+  // Fix #28 : diffusion inter-postes — chaque nouvel ordre est annoncé aux autres
+  // onglets/postes (même navigateur) via BroadcastChannel ; le composant
+  // OrderNotifications les transforme en notifications visuelles/sonores.
+  const addOrder = (order: Order) => {
+    setOrders(prev => [...prev, order]);
+    try {
+      const patient = patients.find(p => p.id === order.patientId)?.name;
+      const channel = new BroadcastChannel('hospi_events');
+      channel.postMessage({
+        kind: 'new-order',
+        orderType: order.type,
+        patientName: patient,
+        orderId: order.id,
+        at: order.date,
+      });
+      channel.close();
+    } catch {
+      // BroadcastChannel indisponible (contexte ancien navigateur) : silencieux.
+    }
+  };
   const updateOrder = (id: string, updates: Partial<Order>) => setOrders(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o));
   // Fix B3 : la logique de clôture lit l'état via les updates fonctionnels —
   // deux complétions d'ordres dans le même tick ne s'écrasent plus mutuellement.
@@ -988,7 +1048,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     maintenanceQuotes, addMaintenanceQuote, updateMaintenanceQuote,
     payments, addPayment,
     appointments,
-    beds, assignBed, releaseBed,
+    beds, assignBed, releaseBed, archiveOldData,
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,

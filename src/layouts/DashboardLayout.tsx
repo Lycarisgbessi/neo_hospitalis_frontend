@@ -3,11 +3,12 @@ import { Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
 import { useApp, hashPassword } from '../context/AppContext';
 import {
   ShieldPlus, LayoutDashboard, Users, CreditCard, Activity, Syringe, Settings, LogOut,
-  TestTube, Crosshair, Store, Baby, Menu, X, ChevronsLeft, ChevronsRight, Lock, ShieldAlert,
+  TestTube, Crosshair, Store, Baby, Menu, X, ChevronsLeft, ChevronsRight, Lock, ShieldAlert, Moon, Sun,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { AIAssistant } from '../components/AIAssistant';
 import { GlobalPatientSearch } from '../components/GlobalPatientSearch';
+import { OrderNotifications } from '../components/OrderNotifications';
 
 /** Fix #24 : délai d'inactivité avant verrouillage de la session (ms). */
 const INACTIVITY_LOCK_MS = 15 * 60 * 1000;
@@ -63,6 +64,18 @@ export default function DashboardLayout() {
 
   // Audit espace : sidebar repliable, état persisté
   const [collapsed, setCollapsed] = useState<boolean>(() => window.localStorage.getItem('hospi_sidebarCollapsed') === '1');
+
+  // Fix #26 : thème sombre (préférence persistée, classe .dark sur <html>)
+  const [dark, setDark] = useState<boolean>(() => document.documentElement.classList.contains('dark'));
+  const toggleTheme = () => {
+    setDark(v => {
+      const next = !v;
+      document.documentElement.classList.toggle('dark', next);
+      window.localStorage.setItem('hospi_theme', next ? 'dark' : 'light');
+      return next;
+    });
+  };
+
   const toggleCollapsed = () => {
     setCollapsed(v => {
       window.localStorage.setItem('hospi_sidebarCollapsed', v ? '0' : '1');
@@ -213,7 +226,19 @@ export default function DashboardLayout() {
 
         <NavList mini={collapsed} />
 
-        <div className="p-3 border-t border-slate-800">
+        <div className="p-3 border-t border-slate-800 space-y-1">
+          {/* Fix #26 : bascule thème clair/sombre */}
+          <button
+            onClick={toggleTheme}
+            title={dark ? 'Passer en thème clair' : 'Passer en thème sombre'}
+            className={cn(
+              'flex items-center w-full text-sm font-medium text-slate-400 rounded-xl hover:bg-slate-800/70 hover:text-blue-400 transition-all duration-200 group',
+              collapsed ? 'justify-center py-2.5' : 'px-3 py-2.5',
+            )}
+          >
+            {dark ? <Sun className={cn('shrink-0 text-slate-500 group-hover:text-amber-300', collapsed ? 'w-5 h-5' : 'w-5 h-5 mr-3')} /> : <Moon className={cn('shrink-0 text-slate-500 group-hover:text-indigo-300', collapsed ? 'w-5 h-5' : 'w-5 h-5 mr-3')} />}
+            {!collapsed && (dark ? 'Thème clair' : 'Thème sombre')}
+          </button>
           <button
             onClick={handleLogout}
             title={collapsed ? 'Déconnexion' : undefined}
@@ -307,6 +332,8 @@ export default function DashboardLayout() {
         <AIAssistant />
         {/* Fix #14 : recherche patient globale disponible depuis toutes les pages (Ctrl+K) */}
         <GlobalPatientSearch />
+        {/* Fix #28 : notifications inter-postes (BroadcastChannel) */}
+        <OrderNotifications />
       </main>
 
       {/* Fix #24 : session verrouillée après inactivité */}

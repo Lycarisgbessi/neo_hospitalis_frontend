@@ -1,0 +1,13 @@
+{
+  "name": "Hospitalis — Gestion Hospitalière",
+  "short_name": "Hospitalis",
+  "description": "Dossier patient, consultations, pharmacie, laboratoire et facturation — plateforme hospitalière.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#2563EB",
+  "lang": "fr",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

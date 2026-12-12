@@ -16,8 +16,45 @@ const DIRECT_IMAGING_EXAMS = ['Radiographie Thorax', 'Échographie Abdominale', 
 
 type AdmissionMode = 'consultation' | 'exam_direct';
 
+/**
+ * Fix #27 : bracelet d'identification patient — ouvre une fenêtre d'impression
+ * autonome contenant la bande standardisée (identité, service, allergies).
+ */
+function printBracelet(patient: Patient, hospitalProfile: { name: string }, allergies?: string) {
+  const win = window.open('', '_blank', 'width=420,height=300');
+  if (!win) return;
+  const barCode = patient.id.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  win.document.write(`<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Bracelet — ${patient.name}</title>
+<style>
+  body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; display: flex; justify-content: center; padding: 12px; }
+  .bracelet { width: 260px; border: 2px solid #0f172a; border-radius: 10px; overflow: hidden; }
+  .head { background: #0f172a; color: #fff; padding: 4px 8px; font-size: 8px; letter-spacing: 1.5px; text-transform: uppercase; text-align: center; }
+  .body { padding: 8px 10px; }
+  .name { font-size: 14px; font-weight: 800; }
+  .line { font-size: 10px; color: #334155; margin-top: 2px; }
+  .alert { margin-top: 6px; background: #fee2e2; color: #991b1b; font-size: 9px; font-weight: 700; padding: 3px 6px; border-radius: 5px; }
+  .code { margin-top: 6px; text-align: center; font-family: monospace; font-size: 11px; letter-spacing: 3px; border-top: 1px dashed #cbd5e1; padding-top: 6px; }
+  .punch-hole { width: 10px; height: 10px; border: 1.5px solid #94a3b8; border-radius: 50%; margin: 4px auto 0; }
+</style></head><body>
+<div class="bracelet">
+  <div class="head">${hospitalProfile.name}</div>
+  <div class="body">
+    <div class="name">${patient.name}</div>
+    <div class="line">${patient.age} ans • ${patient.gender === 'M' ? 'M' : 'F'} • Dossier ${patient.id}</div>
+    <div class="line">Service : ${patient.targetService}</div>
+    ${allergies ? `<div class="alert">ALLERGIES : ${allergies}</div>` : ''}
+    <div class="code">▐▌▕ ${barCode} ▏▐▌</div>
+    <div class="punch-hole"></div>
+  </div>
+</div>
+<script>window.onload = () => { window.print(); };</script>
+</body></html>`);
+  win.document.close();
+}
+
 export default function ReceptionPage() {
-  const { patients, addPatient, addOrder, activeModules, architectureMode, currentUser, appointments, addAppointment, updateAppointment, beds, assignBed, releaseBed } = useApp();
+  const { patients, addPatient, addOrder, activeModules, architectureMode, currentUser, appointments, addAppointment, updateAppointment, beds, assignBed, releaseBed, hospitalProfile, consultations } = useApp();
 
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
@@ -967,6 +1004,17 @@ export default function ReceptionPage() {
         })()}
         <DialogFooter>
           <Button variant="outline" onClick={() => setSelectedPatientId(null)}>Fermer</Button>
+          {/* Fix #27 : bracelet d'identification patient imprimable */}
+          <Button variant="outline" className="border-cyan-300 text-cyan-700 hover:bg-cyan-50" onClick={() => {
+            const bp = patients.find(p => p.id === selectedPatientId);
+            if (!bp) return;
+            const allergies = [...(bp.history || [])].reverse()
+              .map(id => consultations.find(c => c.id === id))
+              .find(c => c?.historyCards?.allergies?.trim())?.historyCards?.allergies;
+            printBracelet(bp, hospitalProfile, allergies);
+          }}>
+             Bracelet
+          </Button>
           <Button className="bg-slate-900 hover:bg-slate-800 no-print" onClick={() => window.print()}>
              Imprimer le Ticket
           </Button>

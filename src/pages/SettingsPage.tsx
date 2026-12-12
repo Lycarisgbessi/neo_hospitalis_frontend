@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useApp, ModuleType, ServiceBudgets, HospitalProfile, UserRole, generateId, hashPassword } from '../context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
-import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge } from 'lucide-react';
+import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge, Archive } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Input } from '../components/ui/Input';
@@ -23,7 +23,7 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
@@ -41,6 +41,9 @@ export default function SettingsPage() {
   const [mergeKeep, setMergeKeep] = useState('');
   const [mergeDup, setMergeDup] = useState('');
   const [showMergeConfirm, setShowMergeConfirm] = useState(false);
+  // Fix #23 : archivage des dossiers clôturés
+  const [archiveDays, setArchiveDays] = useState('90');
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ── Sauvegarde (fix B2) ──
@@ -392,6 +395,31 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Fix #23 : archivage / rotation des dossiers clôturés */}
+      <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+        <CardHeader className="bg-slate-50/50 border-b border-slate-100">
+          <CardTitle className="text-lg flex items-center">
+            <Archive className="w-5 h-5 mr-2 text-violet-600" />
+            Archivage des dossiers clôturés
+          </CardTitle>
+          <CardDescription>
+            Exporte un fichier JSON des dossiers traités/sortis antérieurs au seuil choisi (avec leurs consultations, ordres et paiements) puis les purge de l'application active — allège le stockage local et préserve les archives.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-6 flex flex-col sm:flex-row gap-3 items-end">
+          <div>
+            <label htmlFor="archive-days" className="text-xs font-semibold text-slate-500 block mb-1">Archiver les dossiers clôturés de plus de…</label>
+            <div className="flex items-center gap-2">
+              <Input id="archive-days" type="number" min="1" value={archiveDays} onChange={e => setArchiveDays(e.target.value)} className="w-24" />
+              <span className="text-sm text-slate-500">jours</span>
+            </div>
+          </div>
+          <Button variant="outline" onClick={() => setShowArchiveConfirm(true)} className="rounded-xl">
+            <Archive className="w-4 h-4 mr-2" /> Exporter & purger
+          </Button>
+        </CardContent>
+      </Card>
+
       <Card className="border-red-200 shadow-sm ring-1 ring-red-100">
         <CardHeader className="bg-red-50/50 border-b border-red-100">
           <CardTitle className="text-lg flex items-center text-red-700">
@@ -423,6 +451,41 @@ export default function SettingsPage() {
           <Button variant="outline" onClick={() => setShowResetConfirm(false)}>Annuler</Button>
           <Button variant="destructive" onClick={resetAllData}>
             Oui, tout effacer
+          </Button>
+        </DialogFooter>
+      </Dialog>
+      <Dialog open={showArchiveConfirm} onOpenChange={setShowArchiveConfirm}>
+        <DialogHeader>
+          <DialogTitle>Archiver les dossiers clôturés ?</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-3">
+          <p className="text-sm text-slate-600">
+            Les dossiers <strong>traités/sortis</strong> arrivés il y a plus de <strong>{archiveDays} jour(s)</strong> seront exportés dans un fichier JSON puis retirés de l'application active.
+          </p>
+          <p className="text-sm text-slate-600">Téléchargez et conservez précieusement le fichier d'archive — l'opération n'est pas réversible depuis l'interface.</p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setShowArchiveConfirm(false)}>Annuler</Button>
+          <Button
+            className="bg-violet-600 hover:bg-violet-700"
+            onClick={() => {
+              const result = archiveOldData(parseInt(archiveDays) || 90);
+              setShowArchiveConfirm(false);
+              if (!result) {
+                toast.info('Aucun dossier clôturé antérieur au seuil — rien à archiver.');
+                return;
+              }
+              const blob = new Blob([result.json], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `hospitalis-archive-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+              toast.success(`Archivé : ${result.patients} dossier(s), ${result.consultations} consultation(s), ${result.orders} ordre(s), ${result.payments} paiement(s).`);
+            }}
+          >
+            <Archive className="w-4 h-4 mr-2" /> Exporter & purger
           </Button>
         </DialogFooter>
       </Dialog>

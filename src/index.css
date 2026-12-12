@@ -98,3 +98,51 @@ select:focus { outline: none; border-color: #6366F1; box-shadow: 0 0 0 3px rgb(9
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { animation-duration:0.01ms!important; animation-iteration-count:1!important; transition-duration:0.01ms!important; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Fix #26 : THÈME SOMBRE — activé par la classe .dark sur <html>.
+   Couche d'override des surfaces clés (cartes, fonds, textes, bordures) :
+   l'application bascule en sombre sans modifier chaque composant.
+   ═══════════════════════════════════════════════════════════════════════════ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+html.dark { color-scheme: dark; }
+html.dark body { background: #0B1220; color: #E2E8F0; }
+
+/* Surfaces */
+html.dark .bg-white { background-color: #0F172A; }
+html.dark .bg-slate-50 { background-color: #0B1220; }
+html.dark .bg-slate-100 { background-color: #1E293B; }
+html.dark .bg-slate-200\/80 { background-color: rgb(15 23 42 / 0.8); }
+html.dark .bg-slate-50\/50, html.dark .bg-slate-50\/80 { background-color: rgb(11 18 32 / 0.7); }
+html.dark .bg-slate-950 { background-color: #020617; }
+html.dark .glass { background: rgb(11 18 32 / 0.78); border-color: rgb(30 41 59 / 0.8); }
+html.dark .bg-mesh { background: radial-gradient(52rem 32rem at 10% -6%, rgb(99 102 241 / 0.10), transparent 60%), radial-gradient(44rem 28rem at 95% 8%, rgb(20 184 166 / 0.08), transparent 55%), #0B1220; }
+html.dark .skeleton { background: linear-gradient(90deg,#111827 25%,#1E293B 50%,#111827 75%); background-size:200% 100%; }
+
+/* Textes */
+html.dark .text-slate-900, html.dark .text-slate-800 { color: #F1F5F9; }
+html.dark .text-slate-700, html.dark .text-slate-600 { color: #CBD5E1; }
+html.dark .text-slate-500 { color: #94A3B8; }
+html.dark .text-stone-900, html.dark .text-stone-800, html.dark .text-stone-700 { color: #E7E5E4; }
+html.dark .text-stone-600, html.dark .text-stone-500 { color: #A8A29E; }
+html.dark .text-micro { color: #8A8A85; }
+
+/* Bordures & anneaux */
+html.dark .border-slate-200, html.dark .border-slate-100 { border-color: #26334A; }
+html.dark .border-slate-300 { border-color: #31415C; }
+html.dark .ring-slate-200 { --tw-ring-color: #26334A; }
+html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1B2537; }
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: #26334A; }
+
+/* Éléments de formulaire */
+html.dark select { color: #E2E8F0; }
+html.dark select:hover { border-color: #31415C; }
+html.dark input, html.dark textarea { color-scheme: dark; }
+
+/* Impression : toujours en clair, même en thème sombre */
+@media print {
+  html.dark body { background: #fff !important; color: #0f172a !important; }
+  html.dark .bg-white { background: #fff !important; }
+  html.dark .text-slate-900, html.dark .text-slate-800, html.dark .text-slate-700, html.dark .text-slate-600 { color: #0f172a !important; }
+}
