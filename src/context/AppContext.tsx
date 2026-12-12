@@ -52,7 +52,6 @@ export type UserRole =
   | 'receptionniste' 
   | 'caissier' 
   | 'comptable' 
-  | 'responsable_rh' 
   | 'directeur_financier';
 
 export interface User {
@@ -302,6 +301,12 @@ interface AppState {
   findUserByName: (name: string) => User | undefined;
   /** Récupère un utilisateur inscrit par ID (attribution des consultations). */
   getUserById: (id: string) => User | undefined;
+  /** Supprime un compte du registre (super_admin uniquement — déconnexion si c'est le sien). */
+  deleteAccount: (id: string) => void;
+  /** Sérialise toutes les données locales (hospi_*) en JSON horodaté. */
+  exportBackup: () => string;
+  /** Restaure une sauvegarde JSON (valide le format minimal puis recharge). */
+  importBackup: (json: string) => void;
   addPatient: (patient: Patient) => void;
   updatePatient: (id: string, updates: Partial<Patient>) => void;
   addConsultation: (consultation: Consultation) => void;
@@ -500,6 +505,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const findUserByName = (name: string) =>
     users.find(u => u.name.trim().toLowerCase() === name.trim().toLowerCase());
   const getUserById = (id: string) => users.find(u => u.id === id);
+  // Fix A1 : suppression de compte réservée au super_admin (la page Settings l'est déjà).
+  // Si le compte supprimé est celui connecté, on déconnecte proprement.
+  const deleteAccount = (id: string) => {
+    setUsers(prev => prev.filter(u => u.id !== id));
+    if (currentUser?.id === id) logout();
+  };
+  // Fix B2 : sauvegarde complète de toutes les données locales en JSON horodaté.
+  const exportBackup = () => {
+    const backup: Record<string, unknown> = {
+      __hospitalis_backup__: true,
+      __version__: SCHEMA_VERSION,
+      __exportedAt__: new Date().toISOString(),
+    };
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith('hospi_')) {
+        try {
+          backup[key] = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+        } catch {
+          backup[key] = window.localStorage.getItem(key);
+        }
+      }
+    }
+    return JSON.stringify(backup, null, 2);
+  };
+  // Fix B2 : restauration — validation minimale du format puis réécriture et reload.
+  const importBackup = (json: string) => {
+    const parsed = JSON.parse(json) as Record<string, unknown>;
+    if (!parsed.__hospitalis_backup__) {
+      throw new Error('Fichier de sauvegarde Hospitalis invalide (marqueur __hospitalis_backup__ absent).');
+    }
+    Object.entries(parsed).forEach(([key, value]) => {
+      if (key.startsWith('hospi_')) {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      }
+    });
+    window.localStorage.setItem(SCHEMA_VERSION_KEY, String(SCHEMA_VERSION));
+    window.location.reload();
+  };
   const addPatient = (patient: Patient) => setPatients(prev => [...prev, patient]);
   const updatePatient = (id: string, updates: Partial<Patient>) => setPatients(prev => prev.map(p => p.id === id ? { ...p, ...updates } : p));
   const addConsultation = (consultation: Consultation) => setConsultations(prev => [...prev, consultation]);
@@ -540,6 +584,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     <AppContext.Provider value={{
       isSetup, setSetup, architectureMode, setArchitectureMode, activeModules, toggleModule, setActiveModules,
       currentUser, users, login, logout, registerUser, findUserByName, getUserById,
+      deleteAccount, exportBackup, importBackup,
       patients, addPatient, updatePatient,
       consultations, addConsultation,
       orders, addOrder, updateOrder, completeOrder,

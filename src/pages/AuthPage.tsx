@@ -31,12 +31,16 @@ const MEDICAL_ROLES: { id: UserRole; label: string; desc: string; icon: typeof S
   { id: 'technicien_imagerie', label: 'Technicien Imagerie', desc: 'Radio, écho, scanner', icon: Crosshair, module: 'imagerie' },
 ];
 
+/** Rôles administratifs proposés à l'inscription PUBLIQUE.
+ * Le rôle Super Administrateur n'y figure JAMAIS : il est créé uniquement par le
+ * wizard de configuration initiale, et les comptes supplémentaires sont gérés par
+ * un super_admin existant depuis Paramètres → Gestion des comptes (fix A1 : fermeture
+ * de l'élévation de privilèges par auto-inscription). */
 const ADMIN_ROLES: { id: UserRole; label: string; desc: string; icon: typeof Users }[] = [
   { id: 'receptionniste', label: 'Réceptionniste', desc: 'Admissions et triages', icon: Users },
   { id: 'caissier', label: 'Caissier', desc: 'Encaissements et assurances', icon: Banknote },
   { id: 'comptable', label: 'Comptable', desc: 'Recettes, budgets, validations', icon: Calculator },
   { id: 'directeur_financier', label: 'Directeur financier', desc: 'Pilotage et trésorerie', icon: TrendingUp },
-  { id: 'super_admin', label: 'Super Administrateur', desc: 'Accès complet au système', icon: ShieldCheck },
 ];
 
 export default function AuthPage() {
@@ -290,7 +294,7 @@ export default function AuthPage() {
                   <div>
                     <p className="text-micro mb-2">Volet administratif</p>
                     <div className="grid sm:grid-cols-2 gap-2.5">
-                      {ADMIN_ROLES.map(r => roleCard(r, r.id === 'super_admin'))}
+                      {ADMIN_ROLES.map(r => roleCard(r))}
                     </div>
                   </div>
 

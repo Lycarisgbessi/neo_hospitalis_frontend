@@ -1,17 +1,100 @@
-import React, { useState } from 'react';
-import { useApp, ModuleType, ServiceBudgets, HospitalProfile } from '../context/AppContext';
+import React, { useRef, useState } from 'react';
+import { useApp, ModuleType, ServiceBudgets, HospitalProfile, UserRole, generateId, hashPassword } from '../context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
-import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2 } from 'lucide-react';
+import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Input } from '../components/ui/Input';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
+import { useToast } from '../components/Toast';
+
+/** Rôles que le super_admin peut attribuer depuis Paramètres (jamais super_admin lui-même). */
+const STAFF_ROLES: { id: UserRole; label: string }[] = [
+  { id: 'medecin', label: 'Médecin' },
+  { id: 'infirmier', label: 'Infirmier/ère' },
+  { id: 'sage_femme', label: 'Sage-femme' },
+  { id: 'pharmacien', label: 'Pharmacien' },
+  { id: 'technicien_labo', label: 'Technicien Laboratoire' },
+  { id: 'technicien_imagerie', label: 'Technicien Imagerie' },
+  { id: 'receptionniste', label: 'Réceptionniste' },
+  { id: 'caissier', label: 'Caissier' },
+  { id: 'comptable', label: 'Comptable' },
+  { id: 'directeur_financier', label: 'Directeur financier' },
+];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup } = useApp();
+  const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
   const [profileDraft, setProfileDraft] = useState<HospitalProfile>(hospitalProfile);
+
+  // ── Gestion des comptes (fix A1) ──
+  const [showAddAccount, setShowAddAccount] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newRole, setNewRole] = useState<UserRole | ''>('');
+  const [newService, setNewService] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [accountError, setAccountError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // ── Sauvegarde (fix B2) ──
+  const handleExportBackup = () => {
+    const json = exportBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hospitalis-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Sauvegarde téléchargée — conservez-la précieusement.');
+  };
+
+  const handleImportBackup = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        importBackup(reader.result as string);
+        // importBackup recharge la page en cas de succès
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Fichier de sauvegarde invalide.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleAddAccount = () => {
+    setAccountError('');
+    if (!newName.trim()) { setAccountError('Nom complet requis.'); return; }
+    if (!newRole) { setAccountError('Choisissez un rôle.'); return; }
+    if (newPwd.length < 4) { setAccountError('Mot de passe : 4 caractères minimum.'); return; }
+    if (users.some(u => u.name.trim().toLowerCase() === newName.trim().toLowerCase())) {
+      setAccountError('Un compte existe déjà à ce nom.');
+      return;
+    }
+    registerUser({
+      id: generateId('USR'),
+      name: newName.trim(),
+      volet: 'administration',
+      role: newRole as UserRole,
+      service: newService || undefined,
+      passwordHash: hashPassword(newPwd),
+      createdAt: new Date().toISOString(),
+    });
+    setShowAddAccount(false);
+    setNewName(''); setNewRole(''); setNewService(''); setNewPwd('');
+    toast.success(`Compte « ${newName.trim()} » créé.`);
+  };
+
+  const confirmDeleteAccount = () => {
+    if (!deleteTarget) return;
+    const target = users.find(u => u.id === deleteTarget);
+    deleteAccount(deleteTarget);
+    setDeleteTarget(null);
+    toast.success(`Compte « ${target?.name ?? ''} » supprimé.`);
+  };
 
   const toggleModule = (moduleKey: keyof typeof activeModules) => {
     setActiveModules({
@@ -191,6 +274,84 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+        <CardHeader className="bg-slate-50/50 border-b border-slate-100">
+          <CardTitle className="text-lg flex items-center">
+            <Users className="w-5 h-5 mr-2 text-indigo-600" />
+            Gestion des Comptes ({users.length})
+          </CardTitle>
+          <CardDescription>
+            Créez les comptes du personnel ici — l'inscription publique n'expose plus le rôle Super Administrateur (fix sécurité A1).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-6 space-y-4">
+          <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+            {users.map(u => (
+              <li key={u.id} className="flex items-center justify-between p-3.5 hover:bg-slate-50">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`w-9 h-9 rounded-full grid place-items-center font-bold shrink-0 ${u.role === 'super_admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-stone-100 text-stone-600'}`}>
+                    {u.name.charAt(0)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-stone-900 text-sm truncate">{u.name}</p>
+                    <p className="text-xs text-stone-500 capitalize">{u.role.replace('_', ' ')}{u.service ? ` · ${u.service}` : ''}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {u.id === currentUser?.id && <Badge variant="info">Vous</Badge>}
+                  {u.role === 'super_admin' && <Badge variant="purple">Admin</Badge>}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-red-500 hover:text-red-700 hover:bg-red-50"
+                    disabled={u.id === currentUser?.id}
+                    onClick={() => setDeleteTarget(u.id)}
+                    title={u.id === currentUser?.id ? 'Impossible de supprimer votre propre compte' : 'Supprimer ce compte'}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              </li>
+            ))}
+            {users.length === 0 && <li className="p-4 text-sm text-stone-400 italic">Aucun compte enregistré.</li>}
+          </ul>
+          <Button onClick={() => setShowAddAccount(true)} className="bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110">
+            <UserPlus className="w-4 h-4 mr-2" /> Ajouter un compte
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+        <CardHeader className="bg-slate-50/50 border-b border-slate-100">
+          <CardTitle className="text-lg flex items-center">
+            <Download className="w-5 h-5 mr-2 text-emerald-600" />
+            Sauvegarde & Restauration
+          </CardTitle>
+          <CardDescription>
+            Exportez toutes les données locales (patients, consultations, paiements, comptes) dans un fichier JSON — restaurez-les sur ce navigateur ou un autre.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-6 flex flex-col sm:flex-row gap-3">
+          <Button variant="outline" onClick={handleExportBackup} className="rounded-xl">
+            <Download className="w-4 h-4 mr-2" /> Exporter une sauvegarde
+          </Button>
+          <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="rounded-xl">
+            <Upload className="w-4 h-4 mr-2" /> Restaurer depuis un fichier
+          </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={e => {
+              const file = e.target.files?.[0];
+              if (file) handleImportBackup(file);
+              e.target.value = '';
+            }}
+          />
+        </CardContent>
+      </Card>
+
       <Card className="border-red-200 shadow-sm ring-1 ring-red-100">
         <CardHeader className="bg-red-50/50 border-b border-red-100">
           <CardTitle className="text-lg flex items-center text-red-700">
@@ -223,6 +384,78 @@ export default function SettingsPage() {
           <Button variant="destructive" onClick={resetAllData}>
             Oui, tout effacer
           </Button>
+        </DialogFooter>
+      </Dialog>
+      <Dialog open={showAddAccount} onOpenChange={setShowAddAccount}>
+        <DialogHeader>
+          <DialogTitle>Ajouter un compte du personnel</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-4">
+          <div>
+            <label className="text-micro block mb-1.5">Nom complet *</label>
+            <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Ex : Dr Fatoumata Barry" />
+          </div>
+          <div>
+            <label className="text-micro block mb-1.5">Rôle *</label>
+            <select
+              className="w-full h-10 rounded-xl border border-stone-200 bg-white px-3 text-sm"
+              value={newRole}
+              onChange={e => setNewRole(e.target.value as UserRole | '')}
+            >
+              <option value="" disabled>Sélectionner…</option>
+              {STAFF_ROLES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+            </select>
+          </div>
+          {newRole === 'medecin' && architectureMode === 'polyclinic' && (
+            <div>
+              <label className="text-micro block mb-1.5">Service d'affectation</label>
+              <select
+                className="w-full h-10 rounded-xl border border-stone-200 bg-white px-3 text-sm"
+                value={newService}
+                onChange={e => setNewService(e.target.value)}
+              >
+                <option value="">Médecine Générale</option>
+                {activeModules.cardiologie && <option value="cardiologie">Cardiologie</option>}
+                {activeModules.gynecologie && <option value="gynecologie">Gynécologie-Obstétrique</option>}
+                {activeModules.pediatrie && <option value="pediatrie">Pédiatrie</option>}
+                {activeModules.chirurgie && <option value="chirurgie">Chirurgie</option>}
+              </select>
+            </div>
+          )}
+          <div>
+            <label className="text-micro block mb-1.5">Mot de passe *</label>
+            <Input type="password" value={newPwd} onChange={e => setNewPwd(e.target.value)} placeholder="4 caractères minimum" />
+          </div>
+          {accountError && (
+            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-3">{accountError}</p>
+          )}
+          <div className="flex items-start text-xs text-stone-500 bg-stone-50 rounded-lg p-3">
+            <ShieldCheck className="w-4 h-4 mr-2 text-indigo-600 shrink-0 mt-0.5" />
+            Communiquez le mot de passe directement au membre du personnel. Il apparaîtra sur l'écran de connexion avec son rôle.
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => { setShowAddAccount(false); setAccountError(''); }}>Annuler</Button>
+          <Button onClick={handleAddAccount} className="bg-gradient-to-r from-indigo-600 to-violet-600">
+            <UserPlus className="w-4 h-4 mr-2" /> Créer le compte
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog open={deleteTarget !== null} onOpenChange={open => !open && setDeleteTarget(null)}>
+        <DialogHeader>
+          <DialogTitle>Supprimer ce compte ?</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-3">
+          <p className="text-sm text-stone-600">
+            Le compte <strong>« {users.find(u => u.id === deleteTarget)?.name} »</strong> ne pourra plus se connecter.
+            Les consultations déjà attribuées à son nom le restent (traçabilité médicale).
+          </p>
+          <p className="text-sm font-medium text-red-700">Cette action est irréversible.</p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setDeleteTarget(null)}>Annuler</Button>
+          <Button variant="destructive" onClick={confirmDeleteAccount}>Supprimer le compte</Button>
         </DialogFooter>
       </Dialog>
     </div>

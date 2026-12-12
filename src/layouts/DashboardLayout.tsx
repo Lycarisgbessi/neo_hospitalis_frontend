@@ -69,6 +69,8 @@ export default function DashboardLayout() {
       } else {
         items.push({ path: '/infirmier', label: 'Soins Infirmiers', icon: Syringe });
       }
+      // Fix A4 : la route / leur est ouverte — le nav doit la proposer aussi
+      items.push({ path: '/', label: 'Tableau de bord', icon: LayoutDashboard });
     } else if (currentUser.role === 'pharmacien') {
       items.push({ path: '/pharmacie', label: 'Pharmacie', icon: Store });
     } else if (currentUser.role === 'technicien_labo') {
