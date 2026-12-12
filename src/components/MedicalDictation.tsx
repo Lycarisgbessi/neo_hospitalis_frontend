@@ -52,7 +52,8 @@ export function formatMedication(m: DictatedMedication): string {
 }
 
 /** Conversion robuste de la réponse IA en actes validés. */
-function parseOrders(parsed: Record<string, unknown>): DictatedOrders {
+/** Conversion robuste de la réponse IA en actes validés (exporté pour tests). */
+export function parseOrders(parsed: Record<string, unknown>): DictatedOrders {
   const orders: DictatedOrders = { medications: [], labTests: [], imagingExams: [], nursingCare: [] };
   const asString = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 

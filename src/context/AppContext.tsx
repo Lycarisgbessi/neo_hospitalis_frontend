@@ -1,5 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
+// Déclaration pour le drapeau anti-spam du garde de quota (fix B2)
+declare global {
+  interface Window {
+    __hospiQuotaWarned__?: boolean;
+  }
+}
+
 // === CONSTANTS & CATALOGS ===
 export const PRICING_CATALOG: Record<string, number> = {
   general: 15000,
@@ -401,6 +408,14 @@ function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((val
       window.localStorage.setItem(key, JSON.stringify(storedValue));
     } catch (error) {
       console.error(`[LocalStorage] Erreur d'écriture pour "${key}":`, error);
+      // Fix B2 : dépassement de quota → alerte explicite (une seule fois par session)
+      // au lieu d'une perte silencieuse. QuotaGuard (App.tsx) télécharge une sauvegarde.
+      const isQuota = error instanceof DOMException &&
+        (error.name === 'QuotaExceededError' || error.code === 22);
+      if (isQuota && !window.__hospiQuotaWarned__) {
+        window.__hospiQuotaWarned__ = true;
+        window.dispatchEvent(new CustomEvent('hospi:quota-exceeded', { detail: { key } }));
+      }
     }
   }, [key, storedValue]);
 
@@ -549,18 +564,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const addConsultation = (consultation: Consultation) => setConsultations(prev => [...prev, consultation]);
   const addOrder = (order: Order) => setOrders(prev => [...prev, order]);
   const updateOrder = (id: string, updates: Partial<Order>) => setOrders(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o));
+  // Fix B3 : la logique de clôture lit l'état via les updates fonctionnels —
+  // deux complétions d'ordres dans le même tick ne s'écrasent plus mutuellement.
   const completeOrder = (id: string) => {
-    const order = orders.find(o => o.id === id);
-    if (!order) return;
-    updateOrder(id, { status: 'completed' });
-    // Accès direct : clôture du dossier quand TOUS les examens du patient sont exécutés
-    const patient = patients.find(p => p.id === order.patientId);
-    if (patient?.admissionType === 'exam_direct') {
-      const remaining = orders.some(o => o.patientId === patient.id && o.id !== id && o.status !== 'completed');
-      if (!remaining) {
-        updatePatient(patient.id, { status: 'treated' });
+    setOrders(prev => {
+      const order = prev.find(o => o.id === id);
+      if (!order) return prev;
+      const next = prev.map(o => o.id === id ? { ...o, status: 'completed' as Order['status'] } : o);
+      // Accès direct : clôture du dossier quand TOUS les examens du patient sont exécutés
+      const patient = patients.find(p => p.id === order.patientId);
+      if (patient?.admissionType === 'exam_direct') {
+        const remaining = next.some(o => o.patientId === patient.id && o.status !== 'completed');
+        if (!remaining) {
+          // Planifié hors de l'update orders : on note la clôture à traiter juste après
+          window.setTimeout(() => updatePatient(patient.id, { status: 'treated' }), 0);
+        }
       }
-    }
+      return next;
+    });
   };
   const addPurchaseOrder = (po: PurchaseOrder) => setPurchaseOrders(prev => [...prev, po]);
   const updatePurchaseOrder = (id: string, updates: Partial<PurchaseOrder>) => setPurchaseOrders(prev => prev.map(po => po.id === id ? { ...po, ...updates } : po));

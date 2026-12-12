@@ -16,7 +16,8 @@ export default defineConfig(({ mode }) => {
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
     },
-    build: {
+    esbuild: { pure: ['console.log'] },
+  build: {
       chunkSizeWarningLimit: 600,
       rollupOptions: {
         output: {

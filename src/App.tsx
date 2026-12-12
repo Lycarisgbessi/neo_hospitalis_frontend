@@ -17,8 +17,43 @@ import ImageriePage from './pages/ImageriePage';
 import GynecoPage from './pages/GynecoPage';
 import PediatriePage from './pages/PediatriePage';
 import { AIProvider } from './context/AIContext';
-import { ToastProvider } from './components/Toast';
+import { ToastProvider, useToast } from './components/Toast';
 import { ModuleType } from './context/AppContext';
+
+/**
+ * Fix B2 : écoute le dépassement de quota localStorage. Au premier dépassement :
+ * toast d'alerte + téléchargement automatique d'une sauvegarde complète, pour
+ * qu'aucune donnée médicale ne soit perdue silencieusement.
+ */
+function QuotaGuard() {
+  const toast = useToast();
+  const { exportBackup } = useApp();
+
+  React.useEffect(() => {
+    const onQuotaExceeded = () => {
+      toast.error(
+        '⚠️ Stockage navigateur plein ! Les dernières modifications peuvent ne pas être sauvegardées. ' +
+        'Une sauvegarde complète vient d\'être téléchargée automatiquement — libérez de l\'espace ou exportez vos données régulièrement.'
+      );
+      try {
+        const json = exportBackup();
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `hospitalis-SAUVEGARDE-URGENCE-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        console.error('[QuotaGuard] Échec de la sauvegarde automatique :', err);
+      }
+    };
+    window.addEventListener('hospi:quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('hospi:quota-exceeded', onQuotaExceeded);
+  }, [toast, exportBackup]);
+
+  return null;
+}
 
 function ProtectedRoute({ children, reverse = false, allowedRoles, requiredModule }: { children: React.ReactNode, reverse?: boolean, allowedRoles?: UserRole[], requiredModule?: ModuleType }) {
   const { currentUser, isSetup, activeModules } = useApp();
@@ -45,7 +80,9 @@ function ProtectedRoute({ children, reverse = false, allowedRoles, requiredModul
 
 function MainApp() {
   return (
-    <Routes>
+    <>
+      <QuotaGuard />
+      <Routes>
       <Route path="/setup" element={<SetupPage />} />
       <Route path="/auth" element={<ProtectedRoute reverse><AuthPage /></ProtectedRoute>} />
 
@@ -64,7 +101,8 @@ function MainApp() {
         <Route path="settings" element={<ProtectedRoute allowedRoles={['super_admin']}><SettingsPage /></ProtectedRoute>} />
         <Route path="*" element={<div className="p-8">En cours de développement...</div>} />
       </Route>
-    </Routes>
+      </Routes>
+    </>
   );
 }
 

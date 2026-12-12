@@ -44,10 +44,38 @@ export function getProviderLabel(): string {
   return 'Aucun fournisseur IA configuré';
 }
 
+/**
+ * Fix B1 : fetch avec timeout via AbortController — une requête IA suspendue
+ * ne bloque plus indéfiniment. Timeout par défaut : 30 s (60 s pour l'audio,
+ * payload plus lourd).
+ */
+class AiTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`L'IA n'a pas répondu dans les ${Math.round(ms / 1000)} s (connexion lente). Réessayez.`);
+    this.name = 'AiTimeoutError';
+  }
+}
+
+async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    // fetch lance AbortError quand le signal aborte — on le traduit en erreur métier claire
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new AiTimeoutError(timeoutMs);
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 
 /** Appel chat/completions OpenRouter pour un modèle donné. Lance en cas d'échec. */
 async function openRouterChat(model: string, prompt: string): Promise<string> {
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const res = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${openRouterKey}`,
@@ -60,7 +88,7 @@ async function openRouterChat(model: string, prompt: string): Promise<string> {
       temperature: 0.1,
       messages: [{ role: 'user', content: prompt }],
     }),
-  });
+  }, 30_000);
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 200);
     throw new Error(`OpenRouter (${model}) HTTP ${res.status} : ${detail}`);
@@ -127,11 +155,11 @@ export async function transcribeAudio(audioBlob: Blob): Promise<string> {
       formData.append('language', 'fr');
       formData.append('response_format', 'text');
 
-      const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      const res = await fetchWithTimeout('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${groqKey}` },
         body: formData,
-      });
+      }, 60_000);
 
       if (res.ok) {
         const text = await res.text();
@@ -163,7 +191,7 @@ export async function transcribeAudio(audioBlob: Blob): Promise<string> {
     for (const model of AUDIO_MODELS) {
       try {
         console.log('[IA Audio] Tentative OpenRouter:', model);
-        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        const res = await fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${openRouterKey}`,
@@ -181,7 +209,7 @@ export async function transcribeAudio(audioBlob: Blob): Promise<string> {
               ],
             }],
           }),
-        });
+        }, 60_000);
         if (res.ok) {
           const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
           const content = data.choices?.[0]?.message?.content;
