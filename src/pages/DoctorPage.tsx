@@ -9,6 +9,7 @@ import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
+import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -44,36 +45,13 @@ const DICTATION_SCHEMA: Record<string, string> = {
 };
 
 export default function DoctorPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, cancelOrder } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
-  
-  const myPatients = patients
-    .filter(p => {
-      // Seuls les patients ayant réglé leur consultation sont consultables :
-      // les transférés non payés et les accès-directs examens restent à la caisse.
-      if (p.status === 'waiting_payment') return false;
-      if (!p.consultationFeePaid) return false;
-      // Médecin affecté à une spécialité (mode polyclinique) : il ne voit que les
-      // patients orientés vers son service. Les médecins généralistes voient tout.
-      // Comparaison normalisée (casse + espaces) pour éviter les disparitions de dossier.
-      const myService = currentUser?.service?.trim().toLowerCase();
-      if (myService && myService !== 'general' && myService !== p.targetService.trim().toLowerCase()) {
-        return false;
-      }
-      return true;
-    })
-    // Audit R2 : patients actifs d'abord (en attente / hospitalisés), dossiers
-    // clôturés en fin de file ; à statut égal, ordre d'arrivée.
-    .sort((a, b) =>
-      Number(a.status === 'treated') - Number(b.status === 'treated') ||
-      (a.arrivalTime ?? '').localeCompare(b.arrivalTime ?? '')
-    );
-
-
-
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
-  const selectedPatient = patients.find(p => p.id === selectedPatientId);
+  // Fix 6/7 : logique partagée + états dérivés mémoïsés (hook dédié)
+  const workflow = useConsultationWorkflow(selectedPatientId);
+  const { myPatients, selectedPatient, activePatientOrders, availableServices, createDictatedOrders, cancelOrder } = workflow;
 
   // Consultation State
   const [activeTab, setActiveTab] = useState('consultation');
@@ -133,147 +111,81 @@ export default function DoctorPage() {
   const [showPDFExport, setShowPDFExport] = useState(false);
   const [dictatedSections, setDictatedSections] = useState<string[]>([]);
 
-  /** Crée les Order réels à partir des actes dictés (tarifs = catalogue, jamais inventés). */
-  const applyDictatedOrders = (orders: DictatedOrders): string[] => {
-    if (!selectedPatientId || !currentUser) return [];
-    const labels: string[] = [];
-    const base = { patientId: selectedPatientId, status: 'pending' as const, date: new Date().toISOString(), prescribedBy: currentUser.name };
-
-    if (orders.medications.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'pharmacy', ...base,
-        details: orders.medications.map(formatMedication).join('\n'),
-        fee: PRICING_CATALOG.pharmacy,
-      });
-      labels.push(`Ordonnance (${orders.medications.length} médicament${orders.medications.length > 1 ? 's' : ''})`);
-    }
-    if (orders.labTests.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'lab', ...base,
-        details: `Analyses demandées :\n${orders.labTests.map(t => `- ${t}`).join('\n')}`,
-        fee: PRICING_CATALOG.lab,
-      });
-      labels.push(`Bon biologique (${orders.labTests.length} analyse${orders.labTests.length > 1 ? 's' : ''})`);
-    }
-    orders.imagingExams.forEach(im => {
-      addOrder({
-        id: generateId('ORD'), type: 'imagerie', ...base,
-        details: `Type: ${im.type}\nRégion: ${im.region ?? '-'}\nIndication Clinique: ${im.indication ?? '-'}`,
-        fee: PRICING_CATALOG.imagerie,
-      });
-    });
-    if (orders.imagingExams.length > 0) {
-      labels.push(`Imagerie (${orders.imagingExams.length} examen${orders.imagingExams.length > 1 ? 's' : ''})`);
-    }
-    if (orders.nursingCare.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'nursing', ...base,
-        details: orders.nursingCare.join('\n'),
-        fee: PRICING_CATALOG.nursing,
-      });
-      labels.push(`Soins infirmiers (${orders.nursingCare.length})`);
-    }
-    return labels;
-  };
-
   /** Applique les champs validés + crée les actes dictés (contrôle vocal total). */
   const applyDictation = (rawFields: Record<string, string>, orders: DictatedOrders) => {
     const applied: string[] = [];
     const f = { ...rawFields };
 
-    // ── Audit F1 : orientation dictée (hospitalisation prioritaire sur transfert) ──
-    const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-    const SERVICES_DICTEE: Record<string, string> = {
-      'general': 'general', 'generale': 'general', 'medecine generale': 'general',
-      'cardiologie': 'cardiologie',
-      'gynecologie': 'gynecologie', 'gyneco obstetrique': 'gynecologie',
-      'pediatrie': 'pediatrie',
-      'chirurgie': 'chirurgie',
-    };
-    const hospitalisation = normalize(f.hospitalisation ?? '');
-    delete f.hospitalisation;
-    const orientation = normalize(f.orientation ?? '');
-    delete f.orientation;
-
-    if (/^(oui|vrai|true|yes|1)/.test(hospitalisation)) {
+    // ── Audit F1 : orientation dictée (hook partagé, hospitalisation prioritaire) ──
+    const { remainingFields, orientation: orient } = extractOrientation(f, selectedPatient?.targetService);
+    if (orient.hospitalize) {
       setHospitalize(true);
       setTransferTarget('');
-      applied.push('Hospitalisation');
-    } else if (orientation && SERVICES_DICTEE[orientation]) {
-      const cible = SERVICES_DICTEE[orientation];
-      if (cible !== selectedPatient?.targetService) {
-        setTransferTarget(cible);
-        applied.push(`Transfert ${cible}`);
-      } // même service → ignoré (audit B4 : pas de boucle)
+      applied.push(orient.label!);
+    } else if (orient.transferTarget) {
+      setTransferTarget(orient.transferTarget);
+      applied.push(orient.label!);
     }
+    const f2 = remainingFields;
 
-    if (f.motif) { setChiefComplaint(f.motif); applied.push('Motif'); }
+    if (f2.motif) { setChiefComplaint(f2.motif); applied.push('Motif'); }
 
-    if (f.atcd_medicaux || f.atcd_chirurgicaux || f.atcd_familiaux || f.allergies || f.mode_de_vie) {
+    if (f2.atcd_medicaux || f2.atcd_chirurgicaux || f2.atcd_familiaux || f2.allergies || f2.mode_de_vie) {
       setHistoryCards(h => ({
         ...h,
-        ...(f.atcd_medicaux ? { medical: f.atcd_medicaux } : {}),
-        ...(f.atcd_chirurgicaux ? { surgical: f.atcd_chirurgicaux } : {}),
-        ...(f.atcd_familiaux ? { family: f.atcd_familiaux } : {}),
-        ...(f.allergies ? { allergies: f.allergies } : {}),
-        ...(f.mode_de_vie ? { lifestyle: f.mode_de_vie } : {}),
+        ...(f2.atcd_medicaux ? { medical: f2.atcd_medicaux } : {}),
+        ...(f2.atcd_chirurgicaux ? { surgical: f2.atcd_chirurgicaux } : {}),
+        ...(f2.atcd_familiaux ? { family: f2.atcd_familiaux } : {}),
+        ...(f2.allergies ? { allergies: f2.allergies } : {}),
+        ...(f2.mode_de_vie ? { lifestyle: f2.mode_de_vie } : {}),
       }));
       applied.push('Antécédents');
     }
 
-    if (f.temperature || f.tension || f.pouls || f.frequence_respiratoire || f.spo2 || f.poids || f.taille) {
+    if (f2.temperature || f2.tension || f2.pouls || f2.frequence_respiratoire || f2.spo2 || f2.poids || f2.taille) {
       setVitals(v => {
         const next = {
           ...v,
-          ...(f.temperature ? { temperature: f.temperature } : {}),
-          ...(f.tension ? { bloodPressure: f.tension } : {}),
-          ...(f.pouls ? { heartRate: f.pouls } : {}),
-          ...(f.frequence_respiratoire ? { respiratoryRate: f.frequence_respiratoire } : {}),
-          ...(f.spo2 ? { o2Saturation: f.spo2 } : {}),
-          ...(f.poids ? { weight: f.poids } : {}),
-          ...(f.taille ? { height: f.taille } : {}),
+          ...(f2.temperature ? { temperature: f2.temperature } : {}),
+          ...(f2.tension ? { bloodPressure: f2.tension } : {}),
+          ...(f2.pouls ? { heartRate: f2.pouls } : {}),
+          ...(f2.frequence_respiratoire ? { respiratoryRate: f2.frequence_respiratoire } : {}),
+          ...(f2.spo2 ? { o2Saturation: f2.spo2 } : {}),
+          ...(f2.poids ? { weight: f2.poids } : {}),
+          ...(f2.taille ? { height: f2.taille } : {}),
         };
         // Bonus : IMC calculé automatiquement si poids + taille dictés
-        const w = parseFloat(f.poids ?? '');
-        const h = parseFloat(f.taille ?? '');
-        if (!f.imc && w > 0 && h > 0) next.bmi = (w / Math.pow(h / 100, 2)).toFixed(1);
+        const w = parseFloat(f2.poids ?? '');
+        const h = parseFloat(f2.taille ?? '');
+        if (!f2.imc && w > 0 && h > 0) next.bmi = (w / Math.pow(h / 100, 2)).toFixed(1);
         return next;
       });
       applied.push('Constantes');
     }
 
-    if (f.signes_generaux) { setGeneralSigns(f.signes_generaux); applied.push('Signes généraux'); }
-    if (f.signes_fonctionnels) { setFunctionalSigns(f.signes_fonctionnels); applied.push('Signes fonctionnels'); }
+    if (f2.signes_generaux) { setGeneralSigns(f2.signes_generaux); applied.push('Signes généraux'); }
+    if (f2.signes_fonctionnels) { setFunctionalSigns(f2.signes_fonctionnels); applied.push('Signes fonctionnels'); }
 
-    if (f.inspection || f.palpation || f.percussion || f.auscultation) {
+    if (f2.inspection || f2.palpation || f2.percussion || f2.auscultation) {
       setPhysicalExam(p => ({
         ...p,
-        ...(f.inspection ? { inspection: f.inspection } : {}),
-        ...(f.palpation ? { palpation: f.palpation } : {}),
-        ...(f.percussion ? { percussion: f.percussion } : {}),
-        ...(f.auscultation ? { auscultation: f.auscultation } : {}),
+        ...(f2.inspection ? { inspection: f2.inspection } : {}),
+        ...(f2.palpation ? { palpation: f2.palpation } : {}),
+        ...(f2.percussion ? { percussion: f2.percussion } : {}),
+        ...(f2.auscultation ? { auscultation: f2.auscultation } : {}),
       }));
       applied.push('Examen physique');
     }
 
-    if (f.anamnese) { setAnamnese(f.anamnese); applied.push('Anamnèse'); }
-    if (f.diagnostic_differentiel) { setDifferentialDiagnosis(f.diagnostic_differentiel); applied.push('Diagnostic différentiel'); }
-    if (f.diagnostic_final) { setFinalDiagnosis(f.diagnostic_final); applied.push('Diagnostic final'); }
+    if (f2.anamnese) { setAnamnese(f2.anamnese); applied.push('Anamnèse'); }
+    if (f2.diagnostic_differentiel) { setDifferentialDiagnosis(f2.diagnostic_differentiel); applied.push('Diagnostic différentiel'); }
+    if (f2.diagnostic_final) { setFinalDiagnosis(f2.diagnostic_final); applied.push('Diagnostic final'); }
 
     // Actes & prescriptions issus de la même dictée
-    const actes = applyDictatedOrders(orders);
+    const actes = createDictatedOrders(orders);
     setDictatedSections([...applied, ...actes]);
   };
 
-  // Transfert : le service courant est exclu (pas de boucle de facturation).
-  const availableServices = [
-    { id: '', label: 'Ne pas transférer (Clôturer le dossier)' },
-    { id: 'general', label: 'Médecine Générale' },
-    ...(activeModules.cardiologie && selectedPatient?.targetService !== 'cardiologie' ? [{ id: 'cardiologie', label: 'Cardiologie' }] : []),
-    ...(activeModules.gynecologie && selectedPatient?.targetService !== 'gynecologie' ? [{ id: 'gynecologie', label: 'Gynécologie-Obstétrique' }] : []),
-    ...(activeModules.pediatrie && selectedPatient?.targetService !== 'pediatrie' ? [{ id: 'pediatrie', label: 'Pédiatrie' }] : []),
-    ...(activeModules.chirurgie && selectedPatient?.targetService !== 'chirurgie' ? [{ id: 'chirurgie', label: 'Chirurgie' }] : []),
-  ];
 
   const [isNewConsultationEnabled, setIsNewConsultationEnabled] = useState(false);
 
@@ -402,8 +314,6 @@ export default function DoctorPage() {
     }
   };
 
-  // Audit X4 : le médecin voit aussi les actes EXÉCUTÉS (confirmation de retour des services)
-  const activePatientOrders = orders.filter(o => o.patientId === selectedPatientId && o.status !== undefined && ['pending', 'paid', 'completed'].includes(o.status));
 
   return (
     <div className="space-y-6 flex flex-col md:flex-row gap-6">

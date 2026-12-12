@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => {
           manualChunks: {
             // Vendors stables (mis en cache longtemps par le navigateur)
             'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-            'vendor-motion': ['framer-motion', 'motion'],
+            'vendor-motion': ['framer-motion'],
             'vendor-ai':    ['@google/generative-ai'],
             'vendor-ui':    ['lucide-react', 'clsx', 'tailwind-merge'],
             // Pages lourdes isolées pour chargement à la demande

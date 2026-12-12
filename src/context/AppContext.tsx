@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 
 // Déclaration pour le drapeau anti-spam du garde de quota (fix B2)
 declare global {
@@ -159,7 +159,7 @@ export interface LabResultRow {
   result: string;
   unit: string;
   reference: string;
-  flag: 'normal' | 'high' | 'low' | string;
+  flag: 'normal' | 'high' | 'low';
 }
 
 /** Entrée du dossier médical longitudinal (labo, imagerie, soins, CPN...). */
@@ -720,23 +720,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.location.reload();
   };
 
+  // Fix 3.1 (audit) : valeur mémoïsée — recréée uniquement quand un état change,
+  // les actions stables sont hors de la chaîne de dépendances (closure courante OK).
+  const value = useMemo(() => ({
+    isSetup, setSetup, architectureMode, setArchitectureMode, activeModules, toggleModule, setActiveModules,
+    currentUser, users, login, logout, registerUser, findUserByName, getUserById,
+    deleteAccount, exportBackup, importBackup,
+    dischargePatient, cancelOrder, refundPayment,
+    patients, addPatient, updatePatient,
+    consultations, addConsultation,
+    orders, addOrder, updateOrder, completeOrder,
+    purchaseOrders, addPurchaseOrder, updatePurchaseOrder,
+    maintenanceQuotes, addMaintenanceQuote, updateMaintenanceQuote,
+    payments, addPayment,
+    serviceBudgets, setServiceBudgets,
+    pharmacyStock, updateStockItem, setPharmacyStock,
+    hospitalProfile, setHospitalProfile,
+    resetAllData
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [
+    isSetup, architectureMode, activeModules,
+    currentUser, users,
+    patients, consultations, orders,
+    purchaseOrders, maintenanceQuotes, payments,
+    serviceBudgets, pharmacyStock, hospitalProfile,
+  ]);
+
   return (
-    <AppContext.Provider value={{
-      isSetup, setSetup, architectureMode, setArchitectureMode, activeModules, toggleModule, setActiveModules,
-      currentUser, users, login, logout, registerUser, findUserByName, getUserById,
-      deleteAccount, exportBackup, importBackup,
-      dischargePatient, cancelOrder, refundPayment,
-      patients, addPatient, updatePatient,
-      consultations, addConsultation,
-      orders, addOrder, updateOrder, completeOrder,
-      purchaseOrders, addPurchaseOrder, updatePurchaseOrder,
-      maintenanceQuotes, addMaintenanceQuote, updateMaintenanceQuote,
-      payments, addPayment,
-      serviceBudgets, setServiceBudgets,
-      pharmacyStock, updateStockItem, setPharmacyStock,
-      hospitalProfile, setHospitalProfile,
-      resetAllData
-    }}>
+    <AppContext.Provider value={value}>
       {children}
     </AppContext.Provider>
   );

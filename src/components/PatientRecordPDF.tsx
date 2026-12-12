@@ -1,7 +1,7 @@
 import React from 'react';
 import { useApp, Patient, Consultation, MedicalRecord, RECORD_TYPE_LABELS } from '../context/AppContext';
 import { ConsultationSpecialtyDetails } from './ConsultationSpecialtyDetails';
-import { ShieldPlus, User, Activity, FileText, Pill, TestTube, Crosshair, Syringe, Store } from 'lucide-react';
+import { ShieldPlus, User, Activity, FileText, Stethoscope } from 'lucide-react';
 
 /**
  * Dossier Patient complet — format impression/PDF.
@@ -189,10 +189,11 @@ export function PatientRecordPDF({ patient }: { patient: Patient }) {
   );
 }
 
-// Sous-composant pour la liste des consultations (utilise le contexte)
+
+
+// Sous-composant : liste des consultations du dossier (lit le contexte).
 function ConsultationList({ patientId }: { patientId: string }) {
-  const { consultations, patients } = useApp();
-  const { users } = useApp();
+  const { consultations, patients, users } = useApp();
   const patient = patients.find(p => p.id === patientId);
   const patientConsultations = consultations.filter(c => patient?.history?.includes(c.id));
 
@@ -211,50 +212,33 @@ function ConsultationList({ patientId }: { patientId: string }) {
               </div>
               <span className="text-[10px] font-mono text-stone-400">{cons.id}</span>
             </div>
-
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div><strong>Motif :</strong> {cons.chiefComplaint || '—'}</div>
               <div><strong>Diagnostic :</strong> {cons.finalDiagnosis || '—'}</div>
             </div>
-
-            {/* Constantes vitales */}
             {cons.vitals && Object.values(cons.vitals).some(v => v) && (
               <div className="grid grid-cols-4 gap-2 text-xs mt-3 bg-stone-50 p-2 rounded border border-stone-100">
                 <div><strong>T° :</strong> {cons.vitals.temperature || '—'}</div>
                 <div><strong>TA :</strong> {cons.vitals.bloodPressure || '—'}</div>
                 <div><strong>Pouls :</strong> {cons.vitals.heartRate || '—'}</div>
                 <div><strong>Poids :</strong> {cons.vitals.weight || '—'} kg</div>
-                {cons.vitals.height && <div><strong>Taille :</strong> {cons.vitals.height} cm</div>}
                 {cons.vitals.bmi && <div><strong>IMC :</strong> {cons.vitals.bmi}</div>}
-                {cons.vitals.o2Saturation && <div><strong>SpO2 :</strong> {cons.vitals.o2Saturation}%</div>}
-                {cons.vitals.pc && <div><strong>PC :</strong> {cons.vitals.pc} cm</div>}
               </div>
             )}
-
-            {/* Antécédents */}
             {cons.historyCards && Object.values(cons.historyCards).some(v => v) && (
               <div className="mt-3 text-xs space-y-1">
                 {cons.historyCards.medical && <p><strong>ATCD médicaux :</strong> {cons.historyCards.medical}</p>}
-                {cons.historyCards.surgical && <p><strong>ATCD chirurgicaux :</strong> {cons.historyCards.surgical}</p>}
-                {cons.historyCards.family && <p><strong>ATCD familiaux :</strong> {cons.historyCards.family}</p>}
                 {cons.historyCards.allergies && <p><strong>Allergies :</strong> {cons.historyCards.allergies}</p>}
               </div>
             )}
-
-            {/* Examen physique */}
             {cons.physicalExam && Object.values(cons.physicalExam).some(v => v) && (
               <div className="mt-3 text-xs space-y-1">
-                {cons.physicalExam.inspection && <p><strong>Inspection :</strong> {cons.physicalExam.inspection}</p>}
-                {cons.physicalExam.palpation && <p><strong>Palpation :</strong> {cons.physicalExam.palpation}</p>}
                 {cons.physicalExam.auscultation && <p><strong>Auscultation :</strong> {cons.physicalExam.auscultation}</p>}
+                {cons.physicalExam.palpation && <p><strong>Palpation :</strong> {cons.physicalExam.palpation}</p>}
               </div>
             )}
-
-            {/* Détails spécialité */}
             {cons.specialtyType && cons.specialtyData && (
-              <div className="mt-3">
-                <ConsultationSpecialtyDetails cons={cons} />
-              </div>
+              <div className="mt-3"><ConsultationSpecialtyDetails cons={cons} /></div>
             )}
           </div>
         );
@@ -262,6 +246,3 @@ function ConsultationList({ patientId }: { patientId: string }) {
     </>
   );
 }
-
-// Icône manquante
-import { Stethoscope } from 'lucide-react';

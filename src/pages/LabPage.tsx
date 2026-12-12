@@ -69,7 +69,8 @@ export default function LabPage() {
   const addLabRow = () => setLabResultRows([...labResultRows, { param: '', result: '', unit: '', reference: '', flag: 'normal' }]);
   const updateLabRow = (index: number, field: keyof LabResultRow, value: string) => {
     const newRows = [...labResultRows];
-    newRows[index][field] = value;
+    // Fix D3 : le flag est une union littérale — cast typé à l'écriture
+    newRows[index][field] = (field === 'flag' ? value as LabResultRow['flag'] : value) as never;
     setLabResultRows(newRows);
   };
   const removeLabRow = (index: number) => {

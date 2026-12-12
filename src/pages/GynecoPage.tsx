@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp, Consultation, Order, generateId, PRICING_CATALOG } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -9,6 +9,7 @@ import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
+import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -91,7 +92,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, cancelOrder } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -128,30 +129,36 @@ export default function GynecoPage() {
   // Audit W1 : cloisonnement polyclinique — un médecin affecté à un autre service
   // (hors généralistes) ne consulte pas en gynéco ; sage-femmes et super_admin y
   // ont pleinement accès.
+  // Fix 7 : file spécialisée mémoïsée (urgence > actives > traitées > arrivée)
   const medecinHorsService =
     currentUser?.role === 'medecin' &&
     Boolean(currentUser.service) &&
     currentUser.service !== 'general' &&
     currentUser.service !== 'gynecologie';
 
-  const myPatients = medecinHorsService ? [] : patients
-    .filter(p =>
-      p.targetService === 'gynecologie' &&
-      p.status !== 'waiting_payment' &&
-      // Consultation réglée obligatoire (transférés non payés → caisse) ;
-      // les patientes traitées restent visibles pour l'historique (audit B1).
-      p.consultationFeePaid
-    )
-    // Urgences obstétricales du triage en priorité, puis patientes actives avant
-    // dossiers clôturés (audit R2), puis ordre d'arrivée
-    .sort((a, b) =>
-      Number(b.gynecoTriage?.urgence ?? 0) - Number(a.gynecoTriage?.urgence ?? 0) ||
-      Number(a.status === 'treated') - Number(b.status === 'treated') ||
-      (a.arrivalTime ?? '').localeCompare(b.arrivalTime ?? '')
-    );
+  const myPatients = useMemo(
+    () => medecinHorsService ? [] : patients
+      .filter(p =>
+        p.targetService === 'gynecologie' &&
+        p.status !== 'waiting_payment' &&
+        // Consultation réglée obligatoire (transférés non payés → caisse) ;
+        // les patientes traitées restent visibles pour l'historique (audit B1).
+        p.consultationFeePaid
+      )
+      // Urgences obstétricales du triage en priorité, puis patientes actives avant
+      // dossiers clôturés (audit R2), puis ordre d'arrivée
+      .sort((a, b) =>
+        Number(b.gynecoTriage?.urgence ?? 0) - Number(a.gynecoTriage?.urgence ?? 0) ||
+        Number(a.status === 'treated') - Number(b.status === 'treated') ||
+        (a.arrivalTime ?? '').localeCompare(b.arrivalTime ?? '')
+      ),
+    [patients, medecinHorsService]
+  );
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
-  const selectedPatient = patients.find(p => p.id === selectedPatientId);
+  // Fix 6/7 : logique partagée mémoïsée (hook dédié — la file gynéco reste locale)
+  const workflow = useConsultationWorkflow(selectedPatientId);
+  const { selectedPatient, activePatientOrders, availableServices, createDictatedOrders, cancelOrder } = workflow;
 
   // Triage Gyneco Data
   const gynecoTriage = selectedPatient?.gynecoTriage;
@@ -195,181 +202,117 @@ export default function GynecoPage() {
   const [dictatedSections, setDictatedSections] = useState<string[]>([]);
   const dictationSchema = GYNECO_SCHEMAS[consultType] ?? GYNECO_COMMON;
 
-  /** Crée les Order réels à partir des actes dictés (tarifs = catalogue, jamais inventés). */
-  const applyDictatedOrders = (orders: DictatedOrders): string[] => {
-    if (!selectedPatientId || !currentUser) return [];
-    const labels: string[] = [];
-    const base = { patientId: selectedPatientId, status: 'pending' as const, date: new Date().toISOString(), prescribedBy: currentUser.name };
-
-    if (orders.medications.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'pharmacy', ...base,
-        details: orders.medications.map(formatMedication).join('\n'),
-        fee: PRICING_CATALOG.pharmacy,
-      });
-      labels.push(`Ordonnance (${orders.medications.length} médicament${orders.medications.length > 1 ? 's' : ''})`);
-    }
-    if (orders.labTests.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'lab', ...base,
-        details: `Analyses demandées :\n${orders.labTests.map(t => `- ${t}`).join('\n')}`,
-        fee: PRICING_CATALOG.lab,
-      });
-      labels.push(`Bon biologique (${orders.labTests.length} analyse${orders.labTests.length > 1 ? 's' : ''})`);
-    }
-    orders.imagingExams.forEach(im => {
-      addOrder({
-        id: generateId('ORD'), type: 'imagerie', ...base,
-        details: `Type: ${im.type}\nRégion: ${im.region ?? '-'}\nIndication Clinique: ${im.indication ?? '-'}`,
-        fee: PRICING_CATALOG.imagerie,
-      });
-    });
-    if (orders.imagingExams.length > 0) {
-      labels.push(`Imagerie (${orders.imagingExams.length} examen${orders.imagingExams.length > 1 ? 's' : ''})`);
-    }
-    if (orders.nursingCare.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'nursing', ...base,
-        details: orders.nursingCare.join('\n'),
-        fee: PRICING_CATALOG.nursing,
-      });
-      labels.push(`Soins infirmiers (${orders.nursingCare.length})`);
-    }
-    return labels;
-  };
-
   /** Applique les champs validés + crée les actes dictés (contrôle vocal total). */
   const applyDictation = (rawFields: Record<string, string>, orders: DictatedOrders) => {
     const applied: string[] = [];
     const f = { ...rawFields };
 
-    // ── Audit F1 : orientation dictée (hospitalisation prioritaire sur transfert) ──
-    const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-    const SERVICES_DICTEE: Record<string, string> = {
-      'general': 'general', 'generale': 'general', 'medecine generale': 'general',
-      'cardiologie': 'cardiologie',
-      'pediatrie': 'pediatrie',
-      'chirurgie': 'chirurgie',
-    };
-    const hospitalisation = normalize(f.hospitalisation ?? '');
-    delete f.hospitalisation;
-    const orientation = normalize(f.orientation ?? '');
-    delete f.orientation;
-
-    if (/^(oui|vrai|true|yes|1)/.test(hospitalisation)) {
+    // ── Audit F1 : orientation dictée (hook partagé, hospitalisation prioritaire) ──
+    const { remainingFields, orientation: orient } = extractOrientation(f, selectedPatient?.targetService);
+    if (orient.hospitalize) {
       setHospitalize(true);
       setTransferTarget('');
-      applied.push('Hospitalisation');
-    } else if (orientation && SERVICES_DICTEE[orientation]) {
-      const cible = SERVICES_DICTEE[orientation];
-      if (cible !== selectedPatient?.targetService) {
-        setTransferTarget(cible);
-        applied.push(`Transfert ${cible}`);
-      }
+      applied.push(orient.label!);
+    } else if (orient.transferTarget) {
+      setTransferTarget(orient.transferTarget);
+      applied.push(orient.label!);
     }
+    const f2 = remainingFields;
 
-    if (f.motif) { setChiefComplaint(f.motif); applied.push('Motif'); }
+    if (f2.motif) { setChiefComplaint(f2.motif); applied.push('Motif'); }
 
-    if (f.atcd_medicaux || f.atcd_chirurgicaux) {
+    if (f2.atcd_medicaux || f2.atcd_chirurgicaux) {
       setHistoryCards(h => ({
         ...h,
-        ...(f.atcd_medicaux ? { medical: f.atcd_medicaux } : {}),
-        ...(f.atcd_chirurgicaux ? { surgical: f.atcd_chirurgicaux } : {}),
+        ...(f2.atcd_medicaux ? { medical: f2.atcd_medicaux } : {}),
+        ...(f2.atcd_chirurgicaux ? { surgical: f2.atcd_chirurgicaux } : {}),
       }));
       applied.push('Antécédents');
     }
 
-    if (f.tension || f.poids || f.pouls || f.temperature) {
+    if (f2.tension || f2.poids || f2.pouls || f2.temperature) {
       setVitals(v => ({
         ...v,
-        ...(f.tension ? { bloodPressure: f.tension } : {}),
-        ...(f.poids ? { weight: f.poids } : {}),
-        ...(f.pouls ? { heartRate: f.pouls } : {}),
-        ...(f.temperature ? { temperature: f.temperature } : {}),
+        ...(f2.tension ? { bloodPressure: f2.tension } : {}),
+        ...(f2.poids ? { weight: f2.poids } : {}),
+        ...(f2.pouls ? { heartRate: f2.pouls } : {}),
+        ...(f2.temperature ? { temperature: f2.temperature } : {}),
       }));
       applied.push('Constantes');
     }
 
-    if (consultType === 'gyneco' && (f.douleurs || f.saignements || f.troubles_du_cycle || f.speculum || f.tv || f.mammaire)) {
+    if (consultType === 'gyneco' && (f2.douleurs || f2.saignements || f2.troubles_du_cycle || f2.speculum || f2.tv || f2.mammaire)) {
       setGyneco(g => ({
         ...g,
-        ...(f.douleurs ? { douleurs: f.douleurs } : {}),
-        ...(f.saignements ? { saignements: f.saignements } : {}),
-        ...(f.troubles_du_cycle ? { troublesCycle: f.troubles_du_cycle } : {}),
-        ...(f.speculum ? { speculum: f.speculum } : {}),
-        ...(f.tv ? { tv: f.tv } : {}),
-        ...(f.mammaire ? { mammaire: f.mammaire } : {}),
+        ...(f2.douleurs ? { douleurs: f2.douleurs } : {}),
+        ...(f2.saignements ? { saignements: f2.saignements } : {}),
+        ...(f2.troubles_du_cycle ? { troublesCycle: f2.troubles_du_cycle } : {}),
+        ...(f2.speculum ? { speculum: f2.speculum } : {}),
+        ...(f2.tv ? { tv: f2.tv } : {}),
+        ...(f2.mammaire ? { mammaire: f2.mammaire } : {}),
       }));
       applied.push('Examen gynéco');
     }
 
-    if ((consultType === 'cpn' || consultType === 'suivi') && (f.sa || f.hu || f.bcf || f.maf || f.presentation || f.proteines || f.oedemes || f.echo)) {
+    if ((consultType === 'cpn' || consultType === 'suivi') && (f2.sa || f2.hu || f2.bcf || f2.maf || f2.presentation || f2.proteines || f2.oedemes || f2.echo)) {
       setCpn(c => ({
         ...c,
-        ...(f.sa ? { sa: f.sa } : {}),
-        ...(f.hu ? { hu: f.hu } : {}),
-        ...(f.bcf ? { bcf: f.bcf } : {}),
-        ...(f.maf ? { maf: f.maf } : {}),
-        ...(f.presentation ? { presentation: f.presentation } : {}),
-        ...(f.proteines ? { proteinesUrine: f.proteines } : {}),
-        ...(f.oedemes ? { oedemes: f.oedemes } : {}),
-        ...(f.echo ? { echo: f.echo } : {}),
+        ...(f2.sa ? { sa: f2.sa } : {}),
+        ...(f2.hu ? { hu: f2.hu } : {}),
+        ...(f2.bcf ? { bcf: f2.bcf } : {}),
+        ...(f2.maf ? { maf: f2.maf } : {}),
+        ...(f2.presentation ? { presentation: f2.presentation } : {}),
+        ...(f2.proteines ? { proteinesUrine: f2.proteines } : {}),
+        ...(f2.oedemes ? { oedemes: f2.oedemes } : {}),
+        ...(f2.echo ? { echo: f2.echo } : {}),
       }));
       applied.push('Suivi de grossesse');
     }
 
-    if (consultType === 'accouchement' && (f.dilatation || f.membranes || f.mode || f.date_naissance || f.sexe || f.poids_naissance || f.apgar || f.delivrance)) {
+    if (consultType === 'accouchement' && (f2.dilatation || f2.membranes || f2.mode || f2.date_naissance || f2.sexe || f2.poids_naissance || f2.apgar || f2.delivrance)) {
       setAccouchement(a => ({
         ...a,
-        ...(f.dilatation ? { dilatation: f.dilatation } : {}),
-        ...(f.membranes ? { membranes: f.membranes } : {}),
-        ...(f.mode ? { mode: f.mode } : {}),
-        ...(f.date_naissance ? { dateNaissance: f.date_naissance } : {}),
-        ...(f.sexe ? { sexe: f.sexe } : {}),
-        ...(f.poids_naissance ? { poidsNouveauNe: f.poids_naissance } : {}),
-        ...(f.apgar ? { apgar: f.apgar } : {}),
-        ...(f.delivrance ? { delivrance: f.delivrance } : {}),
+        ...(f2.dilatation ? { dilatation: f2.dilatation } : {}),
+        ...(f2.membranes ? { membranes: f2.membranes } : {}),
+        ...(f2.mode ? { mode: f2.mode } : {}),
+        ...(f2.date_naissance ? { dateNaissance: f2.date_naissance } : {}),
+        ...(f2.sexe ? { sexe: f2.sexe } : {}),
+        ...(f2.poids_naissance ? { poidsNouveauNe: f2.poids_naissance } : {}),
+        ...(f2.apgar ? { apgar: f2.apgar } : {}),
+        ...(f2.delivrance ? { delivrance: f2.delivrance } : {}),
       }));
       applied.push('Accouchement');
     }
 
-    if (consultType === 'pf' && (f.desir_enfant || f.methode_anterieure || f.methode_choisie)) {
+    if (consultType === 'pf' && (f2.desir_enfant || f2.methode_anterieure || f2.methode_choisie)) {
       setPf(p => ({
         ...p,
-        ...(f.desir_enfant ? { desirDEnfant: f.desir_enfant } : {}),
-        ...(f.methode_anterieure ? { methodeAnterieure: f.methode_anterieure } : {}),
-        ...(f.methode_choisie ? { methodeChoisie: f.methode_choisie } : {}),
+        ...(f2.desir_enfant ? { desirDEnfant: f2.desir_enfant } : {}),
+        ...(f2.methode_anterieure ? { methodeAnterieure: f2.methode_anterieure } : {}),
+        ...(f2.methode_choisie ? { methodeChoisie: f2.methode_choisie } : {}),
       }));
       applied.push('Planification familiale');
     }
 
-    if (consultType === 'postpartum' && (f.involution || f.lochies || f.cicatrice || f.allaitement)) {
+    if (consultType === 'postpartum' && (f2.involution || f2.lochies || f2.cicatrice || f2.allaitement)) {
       setPostpartum(p => ({
         ...p,
-        ...(f.involution ? { involution: f.involution } : {}),
-        ...(f.lochies ? { lochies: f.lochies } : {}),
-        ...(f.cicatrice ? { cicatrice: f.cicatrice } : {}),
-        ...(f.allaitement ? { allaitement: f.allaitement } : {}),
+        ...(f2.involution ? { involution: f2.involution } : {}),
+        ...(f2.lochies ? { lochies: f2.lochies } : {}),
+        ...(f2.cicatrice ? { cicatrice: f2.cicatrice } : {}),
+        ...(f2.allaitement ? { allaitement: f2.allaitement } : {}),
       }));
       applied.push('Post-partum');
     }
 
-    if (f.diagnostic_differentiel) { setDifferentialDiagnosis(f.diagnostic_differentiel); applied.push('Diagnostic différentiel'); }
-    if (f.diagnostic_final) { setFinalDiagnosis(f.diagnostic_final); applied.push('Diagnostic final'); }
+    if (f2.diagnostic_differentiel) { setDifferentialDiagnosis(f2.diagnostic_differentiel); applied.push('Diagnostic différentiel'); }
+    if (f2.diagnostic_final) { setFinalDiagnosis(f2.diagnostic_final); applied.push('Diagnostic final'); }
 
     // Actes & prescriptions issus de la même dictée
-    const actes = applyDictatedOrders(orders);
+    const actes = createDictatedOrders(orders);
     setDictatedSections([...applied, ...actes]);
   };
 
-  // Transfert : le service courant est exclu (pas de boucle de facturation).
-  const availableServices = [
-    { id: '', label: 'Ne pas transférer (Clôturer le dossier)' },
-    { id: 'general', label: 'Médecine Générale' },
-    ...(activeModules.cardiologie && selectedPatient?.targetService !== 'cardiologie' ? [{ id: 'cardiologie', label: 'Cardiologie' }] : []),
-    ...(activeModules.pediatrie && selectedPatient?.targetService !== 'pediatrie' ? [{ id: 'pediatrie', label: 'Pédiatrie' }] : []),
-    ...(activeModules.chirurgie && selectedPatient?.targetService !== 'chirurgie' ? [{ id: 'chirurgie', label: 'Chirurgie' }] : []),
-  ];
 
   const handlePatientSelect = (id: string) => {
     // Audit R1 : purge complète avant d'ouvrir un autre dossier
@@ -502,8 +445,6 @@ export default function GynecoPage() {
     }
   };
 
-  // Audit X4 : la sage-femme/le médecin voit aussi les actes EXÉCUTÉS
-  const activePatientOrders = orders.filter(o => o.patientId === selectedPatientId && ['pending', 'paid', 'completed'].includes(o.status));
 
   const renderHistoryDetails = (cons: Consultation) => (
     // Audit X1 : rendu partagé — lisible depuis toutes les pages de consultation

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp, Consultation, Order, generateId, PRICING_CATALOG } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -9,6 +9,7 @@ import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
+import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -88,7 +89,7 @@ const PED_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function PediatriePage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, cancelOrder } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -122,30 +123,36 @@ export default function PediatriePage() {
   
   // Audit W1 : cloisonnement polyclinique — un médecin affecté à un autre service
   // (hors généralistes) ne consulte pas en pédiatrie ; super_admin y a pleinement accès.
+  // Fix 7 : file spécialisée mémoïsée (urgence > actives > traitées > arrivée)
   const medecinHorsService =
     currentUser?.role === 'medecin' &&
     Boolean(currentUser.service) &&
     currentUser.service !== 'general' &&
     currentUser.service !== 'pediatrie';
 
-  const myPatients = medecinHorsService ? [] : patients
-    .filter(p =>
-      p.targetService === 'pediatrie' &&
-      p.status !== 'waiting_payment' &&
-      // Consultation réglée obligatoire (transférés non payés → caisse) ;
-      // les patients traités restent visibles pour l'historique (audit B1).
-      p.consultationFeePaid
-    )
-    // Urgences pédiatriques du triage en priorité, puis patients actifs avant
-    // dossiers clôturés (audit R2), puis ordre d'arrivée
-    .sort((a, b) =>
-      Number(b.pediatrieTriage?.urgence ?? 0) - Number(a.pediatrieTriage?.urgence ?? 0) ||
-      Number(a.status === 'treated') - Number(b.status === 'treated') ||
-      (a.arrivalTime ?? '').localeCompare(b.arrivalTime ?? '')
-    );
+  const myPatients = useMemo(
+    () => medecinHorsService ? [] : patients
+      .filter(p =>
+        p.targetService === 'pediatrie' &&
+        p.status !== 'waiting_payment' &&
+        // Consultation réglée obligatoire (transférés non payés → caisse) ;
+        // les patients traités restent visibles pour l'historique (audit B1).
+        p.consultationFeePaid
+      )
+      // Urgences pédiatriques du triage en priorité, puis patients actifs avant
+      // dossiers clôturés (audit R2), puis ordre d'arrivée
+      .sort((a, b) =>
+        Number(b.pediatrieTriage?.urgence ?? 0) - Number(a.pediatrieTriage?.urgence ?? 0) ||
+        Number(a.status === 'treated') - Number(b.status === 'treated') ||
+        (a.arrivalTime ?? '').localeCompare(b.arrivalTime ?? '')
+      ),
+    [patients, medecinHorsService]
+  );
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
-  const selectedPatient = patients.find(p => p.id === selectedPatientId);
+  // Fix 6/7 : logique partagée mémoïsée (hook dédié — la file pédiatrie reste locale)
+  const workflow = useConsultationWorkflow(selectedPatientId);
+  const { selectedPatient, activePatientOrders, availableServices, createDictatedOrders, cancelOrder } = workflow;
 
   // Triage Pediatrique Data
   const pedTriage = selectedPatient?.pediatrieTriage;
@@ -180,185 +187,122 @@ export default function PediatriePage() {
   const [dictatedSections, setDictatedSections] = useState<string[]>([]);
   const dictationSchema = PED_SCHEMAS[consultType] ?? PED_COMMON;
 
-  /** Crée les Order réels à partir des actes dictés (tarifs = catalogue, jamais inventés). */
-  const applyDictatedOrders = (orders: DictatedOrders): string[] => {
-    if (!selectedPatientId || !currentUser) return [];
-    const labels: string[] = [];
-    const base = { patientId: selectedPatientId, status: 'pending' as const, date: new Date().toISOString(), prescribedBy: currentUser.name };
-
-    if (orders.medications.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'pharmacy', ...base,
-        details: orders.medications.map(formatMedication).join('\n'),
-        fee: PRICING_CATALOG.pharmacy,
-      });
-      labels.push(`Ordonnance (${orders.medications.length} médicament${orders.medications.length > 1 ? 's' : ''})`);
-    }
-    if (orders.labTests.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'lab', ...base,
-        details: `Analyses demandées :\n${orders.labTests.map(t => `- ${t}`).join('\n')}`,
-        fee: PRICING_CATALOG.lab,
-      });
-      labels.push(`Bon biologique (${orders.labTests.length} analyse${orders.labTests.length > 1 ? 's' : ''})`);
-    }
-    orders.imagingExams.forEach(im => {
-      addOrder({
-        id: generateId('ORD'), type: 'imagerie', ...base,
-        details: `Type: ${im.type}\nRégion: ${im.region ?? '-'}\nIndication Clinique: ${im.indication ?? '-'}`,
-        fee: PRICING_CATALOG.imagerie,
-      });
-    });
-    if (orders.imagingExams.length > 0) {
-      labels.push(`Imagerie (${orders.imagingExams.length} examen${orders.imagingExams.length > 1 ? 's' : ''})`);
-    }
-    if (orders.nursingCare.length > 0) {
-      addOrder({
-        id: generateId('ORD'), type: 'nursing', ...base,
-        details: orders.nursingCare.join('\n'),
-        fee: PRICING_CATALOG.nursing,
-      });
-      labels.push(`Soins infirmiers (${orders.nursingCare.length})`);
-    }
-    return labels;
-  };
-
   /** Applique les champs validés + crée les actes dictés (contrôle vocal total). */
   const applyDictation = (rawFields: Record<string, string>, orders: DictatedOrders) => {
     const applied: string[] = [];
     const f = { ...rawFields };
 
-    // ── Audit F1 : orientation dictée (hospitalisation prioritaire sur transfert) ──
-    const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-    const SERVICES_DICTEE: Record<string, string> = {
-      'general': 'general', 'generale': 'general', 'medecine generale': 'general',
-      'cardiologie': 'cardiologie',
-      'gynecologie': 'gynecologie',
-      'chirurgie': 'chirurgie',
-    };
-    const hospitalisation = normalize(f.hospitalisation ?? '');
-    delete f.hospitalisation;
-    const orientation = normalize(f.orientation ?? '');
-    delete f.orientation;
-
-    if (/^(oui|vrai|true|yes|1)/.test(hospitalisation)) {
+    // ── Audit F1 : orientation dictée (hook partagé, hospitalisation prioritaire) ──
+    const { remainingFields, orientation: orient } = extractOrientation(f, selectedPatient?.targetService);
+    if (orient.hospitalize) {
       setHospitalize(true);
       setTransferTarget('');
-      applied.push('Hospitalisation');
-    } else if (orientation && SERVICES_DICTEE[orientation]) {
-      const cible = SERVICES_DICTEE[orientation];
-      if (cible !== selectedPatient?.targetService) {
-        setTransferTarget(cible);
-        applied.push(`Transfert ${cible}`);
-      }
+      applied.push(orient.label!);
+    } else if (orient.transferTarget) {
+      setTransferTarget(orient.transferTarget);
+      applied.push(orient.label!);
     }
+    const f2 = remainingFields;
 
-    if (f.motif) { setChiefComplaint(f.motif); applied.push('Motif'); }
+    if (f2.motif) { setChiefComplaint(f2.motif); applied.push('Motif'); }
 
-    if (f.hdm || f.mode_de_garde || f.atcd_medicaux || f.atcd_familiaux) {
+    if (f2.hdm || f2.mode_de_garde || f2.atcd_medicaux || f2.atcd_familiaux) {
       setHistoryCards(h => ({
         ...h,
-        ...(f.hdm ? { histoireMaladie: f.hdm } : {}),
-        ...(f.mode_de_garde ? { modeGarde: f.mode_de_garde } : {}),
-        ...(f.atcd_medicaux ? { medical: f.atcd_medicaux } : {}),
-        ...(f.atcd_familiaux ? { family: f.atcd_familiaux } : {}),
+        ...(f2.hdm ? { histoireMaladie: f2.hdm } : {}),
+        ...(f2.mode_de_garde ? { modeGarde: f2.mode_de_garde } : {}),
+        ...(f2.atcd_medicaux ? { medical: f2.atcd_medicaux } : {}),
+        ...(f2.atcd_familiaux ? { family: f2.atcd_familiaux } : {}),
       }));
       applied.push('Antécédents & HDM');
     }
 
-    if (f.poids || f.taille || f.pc || f.temperature || f.spo2 || f.pouls) {
+    if (f2.poids || f2.taille || f2.pc || f2.temperature || f2.spo2 || f2.pouls) {
       setVitals(v => ({
         ...v,
-        ...(f.poids ? { weight: f.poids } : {}),
-        ...(f.taille ? { height: f.taille } : {}),
-        ...(f.pc ? { pc: f.pc } : {}),
-        ...(f.temperature ? { temperature: f.temperature } : {}),
-        ...(f.spo2 ? { o2Saturation: f.spo2 } : {}),
-        ...(f.pouls ? { heartRate: f.pouls } : {}),
+        ...(f2.poids ? { weight: f2.poids } : {}),
+        ...(f2.taille ? { height: f2.taille } : {}),
+        ...(f2.pc ? { pc: f2.pc } : {}),
+        ...(f2.temperature ? { temperature: f2.temperature } : {}),
+        ...(f2.spo2 ? { o2Saturation: f2.spo2 } : {}),
+        ...(f2.pouls ? { heartRate: f2.pouls } : {}),
       }));
       applied.push('Biométrie');
     }
 
-    if (consultType === 'generale' && (f.etat_general || f.conscience || f.orl || f.otoscopie || f.auscultation_pulmonaire || f.signes_de_lutte || f.cardio || f.trc || f.abdomen || f.hepato_splenomegalie || f.neuro || f.cutane)) {
+    if (consultType === 'generale' && (f2.etat_general || f2.conscience || f2.orl || f2.otoscopie || f2.auscultation_pulmonaire || f2.signes_de_lutte || f2.cardio || f2.trc || f2.abdomen || f2.hepato_splenomegalie || f2.neuro || f2.cutane)) {
       setExamPhysical(p => ({
         ...p,
-        ...(f.etat_general ? { etatGeneral: f.etat_general } : {}),
-        ...(f.conscience ? { conscience: f.conscience } : {}),
-        ...(f.orl ? { orl: f.orl } : {}),
-        ...(f.otoscopie ? { otoscopie: f.otoscopie } : {}),
-        ...(f.auscultation_pulmonaire ? { pleuropulmonaire: f.auscultation_pulmonaire } : {}),
-        ...(f.signes_de_lutte ? { signesDeLutte: f.signes_de_lutte } : {}),
-        ...(f.cardio ? { cardio: f.cardio } : {}),
-        ...(f.trc ? { trc: f.trc } : {}),
-        ...(f.abdomen ? { abdo: f.abdomen } : {}),
-        ...(f.hepato_splenomegalie ? { hepatoSplenomegalie: f.hepato_splenomegalie } : {}),
-        ...(f.neuro ? { neuro: f.neuro } : {}),
-        ...(f.cutane ? { cutane: f.cutane } : {}),
+        ...(f2.etat_general ? { etatGeneral: f2.etat_general } : {}),
+        ...(f2.conscience ? { conscience: f2.conscience } : {}),
+        ...(f2.orl ? { orl: f2.orl } : {}),
+        ...(f2.otoscopie ? { otoscopie: f2.otoscopie } : {}),
+        ...(f2.auscultation_pulmonaire ? { pleuropulmonaire: f2.auscultation_pulmonaire } : {}),
+        ...(f2.signes_de_lutte ? { signesDeLutte: f2.signes_de_lutte } : {}),
+        ...(f2.cardio ? { cardio: f2.cardio } : {}),
+        ...(f2.trc ? { trc: f2.trc } : {}),
+        ...(f2.abdomen ? { abdo: f2.abdomen } : {}),
+        ...(f2.hepato_splenomegalie ? { hepatoSplenomegalie: f2.hepato_splenomegalie } : {}),
+        ...(f2.neuro ? { neuro: f2.neuro } : {}),
+        ...(f2.cutane ? { cutane: f2.cutane } : {}),
       }));
       applied.push('Examen physique');
     }
 
-    if (consultType === 'croissance' && (f.alimentation || f.nb_repas || f.appetit || f.troubles_alim || f.courbes || f.tenue_tete || f.position_assise || f.marche || f.langage || f.sociabilite || f.scolarite || f.dentition)) {
+    if (consultType === 'croissance' && (f2.alimentation || f2.nb_repas || f2.appetit || f2.troubles_alim || f2.courbes || f2.tenue_tete || f2.position_assise || f2.marche || f2.langage || f2.sociabilite || f2.scolarite || f2.dentition)) {
       setCroissance(c => ({
         ...c,
-        ...(f.alimentation ? { alimentationType: f.alimentation } : {}),
-        ...(f.nb_repas ? { nbRepas: f.nb_repas } : {}),
-        ...(f.appetit ? { qualiteAppetit: f.appetit } : {}),
-        ...(f.troubles_alim ? { troublesAlim: f.troubles_alim } : {}),
-        ...(f.courbes ? { courbes: f.courbes } : {}),
-        ...(f.tenue_tete ? { tenueTete: f.tenue_tete } : {}),
-        ...(f.position_assise ? { positionAssise: f.position_assise } : {}),
-        ...(f.marche ? { marche: f.marche } : {}),
-        ...(f.langage ? { langage: f.langage } : {}),
-        ...(f.sociabilite ? { sociabilite: f.sociabilite } : {}),
-        ...(f.scolarite ? { scolarite: f.scolarite } : {}),
-        ...(f.dentition ? { dentition: f.dentition } : {}),
+        ...(f2.alimentation ? { alimentationType: f2.alimentation } : {}),
+        ...(f2.nb_repas ? { nbRepas: f2.nb_repas } : {}),
+        ...(f2.appetit ? { qualiteAppetit: f2.appetit } : {}),
+        ...(f2.troubles_alim ? { troublesAlim: f2.troubles_alim } : {}),
+        ...(f2.courbes ? { courbes: f2.courbes } : {}),
+        ...(f2.tenue_tete ? { tenueTete: f2.tenue_tete } : {}),
+        ...(f2.position_assise ? { positionAssise: f2.position_assise } : {}),
+        ...(f2.marche ? { marche: f2.marche } : {}),
+        ...(f2.langage ? { langage: f2.langage } : {}),
+        ...(f2.sociabilite ? { sociabilite: f2.sociabilite } : {}),
+        ...(f2.scolarite ? { scolarite: f2.scolarite } : {}),
+        ...(f2.dentition ? { dentition: f2.dentition } : {}),
       }));
       applied.push('Développement');
     }
 
-    if (consultType === 'vaccination' && (f.vaccins_ce_jour || f.prochains_vaccins)) {
+    if (consultType === 'vaccination' && (f2.vaccins_ce_jour || f2.prochains_vaccins)) {
       setVaccination(v => ({
         ...v,
-        ...(f.vaccins_ce_jour ? { vaccinsCeJour: f.vaccins_ce_jour } : {}),
-        ...(f.prochains_vaccins ? { prochainsVaccins: f.prochains_vaccins } : {}),
+        ...(f2.vaccins_ce_jour ? { vaccinsCeJour: f2.vaccins_ce_jour } : {}),
+        ...(f2.prochains_vaccins ? { prochainsVaccins: f2.prochains_vaccins } : {}),
       }));
       applied.push('Vaccination');
     }
 
-    if (consultType === 'neonat' && (f.atcd_maternels || f.deroulement_grossesse || f.apgar_1 || f.apgar_5 || f.apgar_10 || f.silverman || f.cri || f.tonus || f.reflexes || f.ictere || f.mensurations)) {
+    if (consultType === 'neonat' && (f2.atcd_maternels || f2.deroulement_grossesse || f2.apgar_1 || f2.apgar_5 || f2.apgar_10 || f2.silverman || f2.cri || f2.tonus || f2.reflexes || f2.ictere || f2.mensurations)) {
       setNeonat(n => ({
         ...n,
-        ...(f.atcd_maternels ? { atcdMaternels: f.atcd_maternels } : {}),
-        ...(f.deroulement_grossesse ? { deroulementGrossesse: f.deroulement_grossesse } : {}),
-        ...(f.apgar_1 ? { apgar1: f.apgar_1 } : {}),
-        ...(f.apgar_5 ? { apgar5: f.apgar_5 } : {}),
-        ...(f.apgar_10 ? { apgar10: f.apgar_10 } : {}),
-        ...(f.silverman ? { silverman: f.silverman } : {}),
-        ...(f.cri ? { cri: f.cri } : {}),
-        ...(f.tonus ? { tonus: f.tonus } : {}),
-        ...(f.reflexes ? { reflexesArchaiques: f.reflexes } : {}),
-        ...(f.ictere ? { ictere: f.ictere } : {}),
-        ...(f.mensurations ? { mensurationsNaiss: f.mensurations } : {}),
+        ...(f2.atcd_maternels ? { atcdMaternels: f2.atcd_maternels } : {}),
+        ...(f2.deroulement_grossesse ? { deroulementGrossesse: f2.deroulement_grossesse } : {}),
+        ...(f2.apgar_1 ? { apgar1: f2.apgar_1 } : {}),
+        ...(f2.apgar_5 ? { apgar5: f2.apgar_5 } : {}),
+        ...(f2.apgar_10 ? { apgar10: f2.apgar_10 } : {}),
+        ...(f2.silverman ? { silverman: f2.silverman } : {}),
+        ...(f2.cri ? { cri: f2.cri } : {}),
+        ...(f2.tonus ? { tonus: f2.tonus } : {}),
+        ...(f2.reflexes ? { reflexesArchaiques: f2.reflexes } : {}),
+        ...(f2.ictere ? { ictere: f2.ictere } : {}),
+        ...(f2.mensurations ? { mensurationsNaiss: f2.mensurations } : {}),
       }));
       applied.push('Néonatologie');
     }
 
-    if (f.diagnostic_differentiel) { setDifferentialDiagnosis(f.diagnostic_differentiel); applied.push('Diagnostic différentiel'); }
-    if (f.diagnostic_final) { setFinalDiagnosis(f.diagnostic_final); applied.push('Diagnostic final'); }
+    if (f2.diagnostic_differentiel) { setDifferentialDiagnosis(f2.diagnostic_differentiel); applied.push('Diagnostic différentiel'); }
+    if (f2.diagnostic_final) { setFinalDiagnosis(f2.diagnostic_final); applied.push('Diagnostic final'); }
 
     // Actes & prescriptions issus de la même dictée
-    const actes = applyDictatedOrders(orders);
+    const actes = createDictatedOrders(orders);
     setDictatedSections([...applied, ...actes]);
   };
 
-  const availableServices = [
-    { id: '', label: 'Ne pas transférer (Clôturer le dossier)' },
-    { id: 'general', label: 'Médecine Générale' },
-    ...(activeModules.cardiologie && selectedPatient?.targetService !== 'cardiologie' ? [{ id: 'cardiologie', label: 'Cardiologie' }] : []),
-    ...(activeModules.gynecologie && selectedPatient?.targetService !== 'gynecologie' ? [{ id: 'gynecologie', label: 'Gynécologie' }] : []),
-    ...(activeModules.chirurgie && selectedPatient?.targetService !== 'chirurgie' ? [{ id: 'chirurgie', label: 'Chirurgie' }] : []),
-  ];
 
   const handlePatientSelect = (id: string) => {
     // Audit R1 : purge complète avant d'ouvrir un autre dossier
@@ -489,8 +433,6 @@ export default function PediatriePage() {
     }
   };
 
-  // Audit X4 : le médecin voit aussi les actes EXÉCUTÉS
-  const activePatientOrders = orders.filter(o => o.patientId === selectedPatientId && ['pending', 'paid', 'completed'].includes(o.status));
 
   const renderHistoryDetails = (cons: Consultation) => (
     // Audit X1 : rendu partagé — lisible depuis toutes les pages de consultation
