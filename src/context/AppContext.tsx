@@ -130,7 +130,7 @@ export interface Order {
   patientId: string;
   type: OrderType;
   details: string;
-  status: 'pending' | 'paid' | 'completed';
+  status: 'pending' | 'paid' | 'completed' | 'cancelled';
   fee: number;
   date: string;
   prescribedBy: string;
@@ -146,6 +146,9 @@ export interface Payment {
   insuranceDeduction: number;
   totalPaid: number;
   paymentMethod: 'cash' | 'orange_money' | 'mobile_money' | 'visa';
+  /** Fix C2 : remboursement avec traçabilité. */
+  refunded?: boolean;
+  refundedAt?: string;
   date: string;
   cashierId: string;
 }
@@ -187,6 +190,8 @@ export interface Patient {
   status: 'registered' | 'waiting_payment' | 'waiting_consultation' | 'consultation' | 'treated' | 'hospitalized';
   targetService: string;
   consultationFeePaid: boolean;
+  /** Fix C1 : date d'admission en hospitalisation (sortie via dischargePatient). */
+  hospitalizedAt?: string;
   /**
    * Mode d'admission :
    * - 'consultation'  : parcours standard (caisse → consultation → actes).
@@ -277,7 +282,9 @@ export const RECORD_TYPE_LABELS: Record<string, string> = {
   vaccination: 'Vaccination',
   croissance: 'Suivi de Croissance',
   accouchement: 'Accouchement',
-};
+  hospitalisation: 'Hospitalisation',
+  annulation: 'Annulation',
+}
 
 interface AppState {
   isSetup: boolean;
@@ -310,6 +317,12 @@ interface AppState {
   getUserById: (id: string) => User | undefined;
   /** Supprime un compte du registre (super_admin uniquement — déconnexion si c'est le sien). */
   deleteAccount: (id: string) => void;
+  /** Fix C1 : sortie d'hospitalisation — status treated + entrée de séjour au dossier. */
+  dischargePatient: (id: string, note?: string) => void;
+  /** Fix C2 : annule un ordre en attente (traçabilité au dossier si patient lié). */
+  cancelOrder: (id: string) => void;
+  /** Fix C2 : rembourse un paiement, restaure les ordres et la consultation due. */
+  refundPayment: (id: string) => void;
   /** Sérialise toutes les données locales (hospi_*) en JSON horodaté. */
   exportBackup: () => string;
   /** Restaure une sauvegarde JSON (valide le format minimal puis recharge). */
@@ -559,6 +572,112 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem(SCHEMA_VERSION_KEY, String(SCHEMA_VERSION));
     window.location.reload();
   };
+  // Fix C1 : sortie d'hospitalisation — résumé de séjour archivé au dossier médical.
+  const dischargePatient = (id: string, note?: string) => {
+    const patient = patients.find(p => p.id === id);
+    if (!patient || patient.status !== 'hospitalized') return;
+    const admitted = patient.hospitalizedAt ?? undefined;
+    const duration = admitted ? Math.max(1, Math.round((Date.now() - new Date(admitted).getTime()) / 86_400_000)) : undefined;
+    const record = {
+      id: generateId('HOSP-SORTIE'),
+      date: new Date().toISOString(),
+      type: 'hospitalisation',
+      summary: admitted
+        ? `Sortie d'hospitalisation (admission le ${new Date(admitted).toLocaleDateString('fr-FR')} — ${duration ?? '?'} jour(s))`
+        : `Sortie d'hospitalisation`,
+      details: {
+        dateAdmission: admitted ?? 'non renseignée',
+        dateSortie: new Date().toISOString(),
+        dureeJours: duration ?? '—',
+        note: note ?? '',
+      },
+    };
+    setPatients(prev => prev.map(p => p.id === id
+      ? {
+          ...p,
+          status: 'treated',
+          hospitalizedAt: undefined,
+          medicalRecords: [...(p.medicalRecords || []), record],
+        }
+      : p));
+  };
+
+  // Fix C2 : annulation d'un ordre en attente (jamais un ordre déjà payé ou exécuté).
+  const cancelOrder = (id: string) => {
+    const order = orders.find(o => o.id === id);
+    if (!order || order.status !== 'pending') return;
+    setOrders(prev => prev.map(o => o.id === id ? { ...o, status: 'cancelled' } : o));
+    // Traçabilité au dossier du patient concerné
+    const patient = patients.find(p => p.id === order.patientId);
+    if (patient) {
+      const record = {
+        id: generateId('ANN'),
+        date: new Date().toISOString(),
+        type: 'annulation',
+        summary: `Ordre annulé : ${order.type} — ${order.details.slice(0, 60)}`,
+        details: {
+          orderId: order.id,
+          type: order.type,
+          details: order.details,
+          prescripteur: order.prescribedBy,
+        },
+      };
+      setPatients(prev => prev.map(p => p.id === patient.id
+        ? { ...p, medicalRecords: [...(p.medicalRecords || []), record] }
+        : p));
+    }
+  };
+
+  // Fix C2 : remboursement — restaure les ordres payés, la consultation due,
+  // et archive l'opération au dossier du patient (traçabilité financière/médicale).
+  const refundPayment = (id: string) => {
+    const payment = payments.find(p => p.id === id);
+    if (!payment || payment.refunded) return;
+
+    setPayments(prev => prev.map(p => p.id === id
+      ? { ...p, refunded: true, refundedAt: new Date().toISOString() }
+      : p));
+
+    const affectedOrders: string[] = [];
+    let consultationRestored = false;
+
+    payment.items.forEach(item => {
+      if (item.type === 'consultation') {
+        consultationRestored = true;
+      } else if (item.id) {
+        const order = orders.find(o => o.id === item.id);
+        // Seuls les ordres payés (pas encore exécutés) reviennent en attente
+        if (order && order.status === 'paid') {
+          affectedOrders.push(order.id);
+          setOrders(prev => prev.map(o => o.id === item.id ? { ...o, status: 'pending' } : o));
+        }
+      }
+    });
+    if (consultationRestored) {
+      updatePatient(payment.patientId, { consultationFeePaid: false, status: 'waiting_payment' });
+    }
+
+    const patient = patients.find(p => p.id === payment.patientId);
+    if (patient) {
+      const record = {
+        id: generateId('ANN'),
+        date: new Date().toISOString(),
+        type: 'annulation',
+        summary: `Remboursement du paiement ${payment.id} (${payment.totalPaid.toLocaleString('fr-GN')} GNF)`,
+        details: {
+          paymentId: payment.id,
+          montant: payment.totalPaid,
+          ordresRestaures: affectedOrders.length,
+          consultationRestored,
+          caissier: payment.cashierId,
+        },
+      };
+      setPatients(prev => prev.map(p => p.id === patient.id
+        ? { ...p, medicalRecords: [...(p.medicalRecords || []), record] }
+        : p));
+    }
+  };
+
   const addPatient = (patient: Patient) => setPatients(prev => [...prev, patient]);
   const updatePatient = (id: string, updates: Partial<Patient>) => setPatients(prev => prev.map(p => p.id === id ? { ...p, ...updates } : p));
   const addConsultation = (consultation: Consultation) => setConsultations(prev => [...prev, consultation]);
@@ -606,6 +725,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isSetup, setSetup, architectureMode, setArchitectureMode, activeModules, toggleModule, setActiveModules,
       currentUser, users, login, logout, registerUser, findUserByName, getUserById,
       deleteAccount, exportBackup, importBackup,
+      dischargePatient, cancelOrder, refundPayment,
       patients, addPatient, updatePatient,
       consultations, addConsultation,
       orders, addOrder, updateOrder, completeOrder,

@@ -12,7 +12,7 @@ import { MedicalDictation, DictatedOrders, formatMedication } from '../component
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
-import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, AlertCircle, History, ShieldAlert, Baby, Scale, Brain, Mic, X } from 'lucide-react';
+import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, AlertCircle, History, ShieldAlert, Baby, Scale, Brain, Mic, X, CheckCircle2 } from 'lucide-react';
 
 /** Champs communs à toutes les consultations pédiatriques. */
 const PED_COMMON: Record<string, string> = {
@@ -88,7 +88,7 @@ const PED_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function PediatriePage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, cancelOrder } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -548,7 +548,7 @@ export default function PediatriePage() {
                     <p className="text-xs text-slate-500">{p.age} ans • {p.gender} • ID: {p.id}</p>
                   </div>
                   {p.status === 'hospitalized' ? (
-                    <Badge variant="destructive">Hospitalisé</Badge>
+                    <Badge variant="destructive">Hospitalisé{p.hospitalizedAt ? ` ${Math.max(1, Math.round((Date.now() - new Date(p.hospitalizedAt).getTime()) / 86400000))}j` : ''}</Badge>
                   ) : p.status === 'treated' ? (
                     <Badge variant="success">Traité</Badge>
                   ) : (
@@ -586,6 +586,21 @@ export default function PediatriePage() {
                       <Mic className="w-4 h-4 mr-1.5" /> Dicter
                     </Button>
                   )}
+                    {selectedPatient.status === 'hospitalized' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-xl border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                        onClick={() => {
+                          if (window.confirm("Confirmer la sortie d'hospitalisation de " + selectedPatient.name + " ? Un résumé de séjour sera archivé au dossier.")) {
+                            dischargePatient(selectedPatient.id);
+                          }
+                        }}
+                      >
+                        <CheckCircle2 className="w-4 h-4 mr-1.5" /> Sortir de l'hôpital
+                      </Button>
+                    )}
                 </div>
               </div>
             </CardHeader>
@@ -1071,7 +1086,19 @@ export default function PediatriePage() {
                                    </div>
                                    <div className="flex items-center space-x-3 ml-4 shrink-0">
                                      <Badge variant="outline" className="bg-slate-50">{o.fee.toLocaleString('fr-GN')} GNF</Badge>
-                                     {o.status === 'pending' ? <Badge variant="warning">Non payé</Badge> : o.status === 'completed' ? <Badge variant="success">Exécuté ✓</Badge> : <Badge variant="success">Payé</Badge>}
+                                     {o.status === 'pending' ? (
+                                       <button
+                                         type="button"
+                                         className="text-[11px] font-semibold text-red-500 hover:text-red-700 hover:bg-red-50 border border-red-200 rounded-md px-2 py-0.5 transition-colors"
+                                         onClick={() => {
+                                           if (window.confirm("Annuler cet ordre ? Il disparaîtra des files des services concernés.")) {
+                                             cancelOrder(o.id);
+                                           }
+                                         }}
+                                       >
+                                         Annuler
+                                       </button>
+                                     ) : o.status === 'completed' ? <Badge variant="success">Exécuté ✓</Badge> : <Badge variant="success">Payé</Badge>}
                                    </div>
                                 </div>
                               ))}

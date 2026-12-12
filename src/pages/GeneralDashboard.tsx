@@ -27,6 +27,7 @@ const dayKey = (iso: string | undefined) => iso ? new Date(iso).toISOString().sl
 
 export default function GeneralDashboard() {
   const { patients, activeModules, architectureMode, currentUser, orders, consultations, payments, users, hospitalProfile } = useApp();
+  const activePayments = React.useMemo(() => payments.filter(p => !p.refunded), [payments]);
 
   const today = new Date().toISOString().slice(0, 10);
   const yesterdayDate = new Date();
@@ -38,8 +39,8 @@ export default function GeneralDashboard() {
   const patientsYesterday = patients.filter(p => dayKey(p.arrivalTime) === yesterday).length;
   const patientsTrend = patientsToday - patientsYesterday;
 
-  const revenueToday = payments.filter(p => dayKey(p.date) === today).reduce((acc, p) => acc + p.totalPaid, 0);
-  const revenueYesterday = payments.filter(p => dayKey(p.date) === yesterday).reduce((acc, p) => acc + p.totalPaid, 0);
+  const revenueToday = activePayments.filter(p => dayKey(p.date) === today).reduce((acc, p) => acc + p.totalPaid, 0);
+  const revenueYesterday = activePayments.filter(p => dayKey(p.date) === yesterday).reduce((acc, p) => acc + p.totalPaid, 0);
   const revenueTrend = revenueToday - revenueYesterday;
 
   const waitingPatients = patients.filter(p => p.status === 'waiting_consultation').length;
@@ -51,7 +52,7 @@ export default function GeneralDashboard() {
 
   const totalPatients = patients.length;
   const totalConsultations = consultations.length;
-  const totalRevenue = payments.reduce((acc, p) => acc + p.totalPaid, 0);
+  const totalRevenue = activePayments.reduce((acc, p) => acc + p.totalPaid, 0);
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('fr-GN', { style: 'currency', currency: 'GNF', maximumFractionDigits: 0 }).format(amount);
@@ -218,7 +219,7 @@ export default function GeneralDashboard() {
                     feed.push({ id: `pat-${p.id}`, title: 'Nouvelle admission', subtitle: `${p.name} orienté vers ${p.targetService}`, date: new Date(p.arrivalTime), icon: Users, bgColor: 'bg-blue-100', textColor: 'text-blue-600' });
                  });
                  
-                 payments.forEach(p => {
+                 activePayments.forEach(p => {
                     feed.push({ id: `pay-${p.id}`, title: 'Paiement reçu', subtitle: `${p.totalPaid.toLocaleString('fr-GN')} GNF via ${p.paymentMethod.replace('_', ' ')}`, date: new Date(p.date), icon: CreditCard, bgColor: 'bg-emerald-100', textColor: 'text-emerald-600' });
                  });
                  

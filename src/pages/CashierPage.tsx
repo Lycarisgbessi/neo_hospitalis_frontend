@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useApp, Payment, PRICING_CATALOG, INSURANCE_CATALOG, generateId } from '../context/AppContext';
+import { useToast } from '../components/Toast';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Input } from '../components/ui/Input';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
-import { CreditCard, CheckCircle, Clock, Banknote, Receipt, AlertCircle, RefreshCw, User, FileText } from 'lucide-react';
+import { CreditCard, CheckCircle, CheckCircle2, Clock, Banknote, Receipt, AlertCircle, RefreshCw, User, FileText } from 'lucide-react';
 
 export default function CashierPage() {
-  const { patients, updatePatient, orders, updateOrder, payments, addPayment, currentUser, hospitalProfile } = useApp();
+  const { patients, updatePatient, orders, updateOrder, payments, addPayment, currentUser, hospitalProfile, refundPayment } = useApp();
+  const toast = useToast();
   const { registerPage, unregisterPage } = useAI();
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
@@ -219,8 +221,21 @@ export default function CashierPage() {
                                <p className="text-xs text-slate-500">{new Date(pay.date).toLocaleString()} • {pay.paymentMethod}</p>
                             </div>
                             <div className="text-right">
-                               <p className="font-bold text-emerald-700 text-sm">{formatCurrency(pay.totalPaid)}</p>
-                               <Button variant="ghost" size="sm" className="h-6 text-xs mt-1 inline-flex md:hidden md:group-hover:inline-flex" onClick={() => setShowReceipt(pay.id)}>Reçu</Button>
+                               <p className={`font-bold text-sm ${pay.refunded ? 'text-stone-400 line-through' : 'text-emerald-700'}`}>{formatCurrency(pay.totalPaid)}</p>
+                             {pay.refunded && <Badge variant="destructive" className="text-[10px]">Remboursé</Badge>}
+                               <span className="flex gap-1 mt-1">
+                               <Button variant="ghost" size="sm" className="h-6 text-xs inline-flex md:hidden md:group-hover:inline-flex" onClick={() => setShowReceipt(pay.id)}>Reçu</Button>
+                               {!pay.refunded && (
+                                 <Button variant="ghost" size="sm" className="h-6 text-xs text-red-500 hover:text-red-700 inline-flex md:hidden md:group-hover:inline-flex"
+                                   onClick={() => {
+                                     if (window.confirm("Rembourser ce paiement (" + formatCurrency(pay.totalPaid) + ") ? Les ordres payés non exécutés repasseront en attente.")) {
+                                       refundPayment(pay.id);
+                                       toast.success("Paiement remboursé — traçabilité archivée au dossier du patient.");
+                                     }
+                                   }}
+                                 >Rembourser</Button>
+                               )}
+                             </span>
                             </div>
                          </li>
                       ))}

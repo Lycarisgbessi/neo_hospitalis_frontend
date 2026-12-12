@@ -19,7 +19,8 @@ export default function FinancePage() {
   const pendingPOs = purchaseOrders.filter(po => po.status === 'pending');
   const pendingQuotes = maintenanceQuotes.filter(mq => mq.status === 'pending');
 
-  const totalRecettes = payments.reduce((acc, pay) => acc + pay.totalPaid, 0);
+  const activePayments = payments.filter(p => !p.refunded);
+  const totalRecettes = activePayments.reduce((acc, pay) => acc + pay.totalPaid, 0);
   
   const approvedPOs = purchaseOrders.filter(po => po.status === 'approved');
   const approvedQuotes = maintenanceQuotes.filter(q => q.status === 'approved');
@@ -111,7 +112,7 @@ export default function FinancePage() {
                      </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                     {[...payments].reverse().map(pay => {
+                     {[...payments.filter(p => !p.refunded)].reverse().map(pay => {
                         const pat = patients.find(p => p.id === pay.patientId);
                         return (
                            <tr key={pay.id} className="hover:bg-slate-50 transition-colors">
