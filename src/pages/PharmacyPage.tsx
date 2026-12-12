@@ -300,15 +300,15 @@ export default function PharmacyPage() {
         <div className="py-4 space-y-4">
           <p className="text-sm text-slate-600">Saisissez les articles en rupture pour demander un réapprovisionnement à la comptabilité/direction.</p>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Articles demandés</label>
-            <textarea 
+            <label htmlFor="f-pharmacypage-302" className="text-sm font-semibold mb-1 block">Articles demandés</label>
+            <textarea id="f-pharmacypage-302" 
               value={poItems} onChange={e => setPoItems(e.target.value)}
               className="w-full min-h-[100px] border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500" 
               placeholder="Ex: 50x Paracetamol 1000mg, 20x Amoxicilline..."></textarea>
           </div>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Montant prévisionnel (Optionnel - GNF)</label>
-            <Input type="number" value={poAmount} onChange={e => setPoAmount(e.target.value)} placeholder="Ex: 500000" />
+            <label htmlFor="f-pharmacypage-309" className="text-sm font-semibold mb-1 block">Montant prévisionnel (Optionnel - GNF)</label>
+            <Input id="f-pharmacypage-309" type="number" value={poAmount} onChange={e => setPoAmount(e.target.value)} placeholder="Ex: 500000" />
           </div>
         </div>
         <DialogFooter>

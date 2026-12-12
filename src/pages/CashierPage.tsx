@@ -291,8 +291,8 @@ export default function CashierPage() {
                        {/* Options */}
                        <div className="space-y-4">
                           <div>
-                             <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Prise en charge (Assurance)</label>
-                             <select className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 mb-2" value={insuranceProvider} onChange={e => {
+                             <label htmlFor="f-cashierpage-293" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Prise en charge (Assurance)</label>
+                             <select id="f-cashierpage-293" className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 mb-2" value={insuranceProvider} onChange={e => {
                                 const provider = e.target.value;
                                 setInsuranceProvider(provider);
                                 setInsuranceCoverage(INSURANCE_CATALOG[provider] || 0);
@@ -316,8 +316,8 @@ export default function CashierPage() {
                              )}
                           </div>
                           <div>
-                             <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Moyen de paiement</label>
-                             <select className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as Payment['paymentMethod'])}>
+                             <label htmlFor="f-cashierpage-318" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Moyen de paiement</label>
+                             <select id="f-cashierpage-318" className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as Payment['paymentMethod'])}>
                                 <option value="cash">Espèces</option>
                                 <option value="orange_money">Orange Money</option>
                                 <option value="mobile_money">MTN Mobile Money</option>

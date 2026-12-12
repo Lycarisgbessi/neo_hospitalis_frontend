@@ -717,12 +717,12 @@ export default function PediatriePage() {
                             <div className="space-y-4">
                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 <div>
-                                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 block">Motif Principal</label>
-                                  <Input value={chiefComplaint} onChange={e => setChiefComplaint(e.target.value)} placeholder="Raison de la venue..." className="bg-white" />
+                                  <label htmlFor="f-pediatriepage-719" className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 block">Motif Principal</label>
+                                  <Input id="f-pediatriepage-719" value={chiefComplaint} onChange={e => setChiefComplaint(e.target.value)} placeholder="Raison de la venue..." className="bg-white" />
                                 </div>
                                 <div>
-                                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 block">Mode de Garde / Scolarité</label>
-                                  <Input value={historyCards.modeGarde} onChange={e => setHistoryCards({...historyCards, modeGarde: e.target.value})} placeholder="Crèche, Nounou, Maternelle..." className="bg-white" />
+                                  <label htmlFor="f-pediatriepage-723" className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 block">Mode de Garde / Scolarité</label>
+                                  <Input id="f-pediatriepage-723" value={historyCards.modeGarde} onChange={e => setHistoryCards({...historyCards, modeGarde: e.target.value})} placeholder="Crèche, Nounou, Maternelle..." className="bg-white" />
                                 </div>
                               </div>
                               <div>
@@ -745,14 +745,14 @@ export default function PediatriePage() {
                           <div>
                             <h3 className="text-md font-semibold mb-4 flex items-center text-slate-800"><Scale className="w-5 h-5 mr-2 text-slate-400"/> Biométrie & Constantes</h3>
                             <div className="grid grid-cols-3 gap-3 mb-3">
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Poids (kg)</label><Input value={vitals.weight} onChange={e => setVitals({...vitals, weight: e.target.value})} placeholder="ex: 12" className="bg-white h-9"/></div>
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Taille (cm)</label><Input value={vitals.height} onChange={e => setVitals({...vitals, height: e.target.value})} placeholder="ex: 85" className="bg-white h-9"/></div>
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">PC (cm)</label><Input value={vitals.pc} onChange={e => setVitals({...vitals, pc: e.target.value})} placeholder="Périm. Crânien" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-pediatriepage-747" className="text-xs font-semibold text-slate-500 block mb-1">Poids (kg)</label><Input value={vitals.weight} onChange={e => setVitals({...vitals, weight: e.target.value})} placeholder="ex: 12" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-pediatriepage-748" className="text-xs font-semibold text-slate-500 block mb-1">Taille (cm)</label><Input id="f-pediatriepage-747" value={vitals.height} onChange={e => setVitals({...vitals, height: e.target.value})} placeholder="ex: 85" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-pediatriepage-749" className="text-xs font-semibold text-slate-500 block mb-1">PC (cm)</label><Input id="f-pediatriepage-748" value={vitals.pc} onChange={e => setVitals({...vitals, pc: e.target.value})} placeholder="Périm. Crânien" className="bg-white h-9"/></div>
                             </div>
                             <div className="grid grid-cols-3 gap-3">
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Temp. (°C)</label><Input value={vitals.temperature} onChange={e => setVitals({...vitals, temperature: e.target.value})} placeholder="ex: 37.8" className="bg-white h-9"/></div>
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Sat O2 (%)</label><Input value={vitals.o2Saturation} onChange={e => setVitals({...vitals, o2Saturation: e.target.value})} placeholder="ex: 98" className="bg-white h-9"/></div>
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Pouls</label><Input value={vitals.heartRate} onChange={e => setVitals({...vitals, heartRate: e.target.value})} placeholder="bpm" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-pediatriepage-752" className="text-xs font-semibold text-slate-500 block mb-1">Temp. (°C)</label><Input id="f-pediatriepage-749" value={vitals.temperature} onChange={e => setVitals({...vitals, temperature: e.target.value})} placeholder="ex: 37.8" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-pediatriepage-753" className="text-xs font-semibold text-slate-500 block mb-1">Sat O2 (%)</label><Input id="f-pediatriepage-752" value={vitals.o2Saturation} onChange={e => setVitals({...vitals, o2Saturation: e.target.value})} placeholder="ex: 98" className="bg-white h-9"/></div>
+                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Pouls</label><Input id="f-pediatriepage-753" value={vitals.heartRate} onChange={e => setVitals({...vitals, heartRate: e.target.value})} placeholder="bpm" className="bg-white h-9"/></div>
                             </div>
                           </div>
                         </div>
@@ -767,11 +767,11 @@ export default function PediatriePage() {
                                <div className="space-y-4">
                                  <h4 className="text-sm font-semibold text-sky-700 border-b border-sky-100 pb-1">1. Paramètres Généraux</h4>
                                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">État Général</label><Input value={examPhysical.etatGeneral} onChange={e=>setExamPhysical({...examPhysical, etatGeneral: e.target.value})} placeholder="Bon, Altéré..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Conscience</label><Input value={examPhysical.conscience} onChange={e=>setExamPhysical({...examPhysical, conscience: e.target.value})} placeholder="Éveillé, Lethargique..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Coloration</label><Input value={examPhysical.coloration} onChange={e=>setExamPhysical({...examPhysical, coloration: e.target.value})} placeholder="Rose, Pâle, Ictérique..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Hydratation</label><Input value={examPhysical.hydratation} onChange={e=>setExamPhysical({...examPhysical, hydratation: e.target.value})} placeholder="Pli cutané, sécheresse..." className="bg-white"/></div>
-                                    <div className="md:col-span-2"><label className="text-xs font-semibold text-slate-500 block mb-1">Évaluation de la Douleur (Score)</label><Input value={examPhysical.scoreDouleur} onChange={e=>setExamPhysical({...examPhysical, scoreDouleur: e.target.value})} placeholder="ex: EVENDOL 4/15, FLACC..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-769" className="text-xs font-semibold text-slate-500 block mb-1">État Général</label><Input value={examPhysical.etatGeneral} onChange={e=>setExamPhysical({...examPhysical, etatGeneral: e.target.value})} placeholder="Bon, Altéré..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-770" className="text-xs font-semibold text-slate-500 block mb-1">Conscience</label><Input id="f-pediatriepage-769" value={examPhysical.conscience} onChange={e=>setExamPhysical({...examPhysical, conscience: e.target.value})} placeholder="Éveillé, Lethargique..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-771" className="text-xs font-semibold text-slate-500 block mb-1">Coloration</label><Input id="f-pediatriepage-770" value={examPhysical.coloration} onChange={e=>setExamPhysical({...examPhysical, coloration: e.target.value})} placeholder="Rose, Pâle, Ictérique..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-772" className="text-xs font-semibold text-slate-500 block mb-1">Hydratation</label><Input id="f-pediatriepage-771" value={examPhysical.hydratation} onChange={e=>setExamPhysical({...examPhysical, hydratation: e.target.value})} placeholder="Pli cutané, sécheresse..." className="bg-white"/></div>
+                                    <div className="md:col-span-2"><label className="text-xs font-semibold text-slate-500 block mb-1">Évaluation de la Douleur (Score)</label><Input id="f-pediatriepage-772" value={examPhysical.scoreDouleur} onChange={e=>setExamPhysical({...examPhysical, scoreDouleur: e.target.value})} placeholder="ex: EVENDOL 4/15, FLACC..." className="bg-white"/></div>
                                  </div>
                                </div>
 
@@ -788,8 +788,8 @@ export default function PediatriePage() {
                                <div className="space-y-4">
                                  <h4 className="text-sm font-semibold text-sky-700 border-b border-sky-100 pb-1">3. Cardiovasculaire</h4>
                                  <div className="grid grid-cols-2 gap-3">
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Auscultation & Pouls</label><Input value={examPhysical.cardio} onChange={e=>setExamPhysical({...examPhysical, cardio: e.target.value})} placeholder="Bruits du cœur, souffle..." className="bg-white"/></div>
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">TRC (Temps Recoloration Cutanée)</label><Input value={examPhysical.trc} onChange={e=>setExamPhysical({...examPhysical, trc: e.target.value})} placeholder="< 3s..." className="bg-white"/></div>
+                                   <div><label htmlFor="f-pediatriepage-790" className="text-xs font-semibold text-slate-500 block mb-1">Auscultation & Pouls</label><Input value={examPhysical.cardio} onChange={e=>setExamPhysical({...examPhysical, cardio: e.target.value})} placeholder="Bruits du cœur, souffle..." className="bg-white"/></div>
+                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">TRC (Temps Recoloration Cutanée)</label><Input id="f-pediatriepage-790" value={examPhysical.trc} onChange={e=>setExamPhysical({...examPhysical, trc: e.target.value})} placeholder="< 3s..." className="bg-white"/></div>
                                  </div>
                                </div>
 
@@ -819,31 +819,31 @@ export default function PediatriePage() {
                                <div className="space-y-4">
                                  <h4 className="text-sm font-semibold text-orange-700 border-b border-orange-100 pb-1">Diététique & Alimentation</h4>
                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                    <div className="md:col-span-2"><label className="text-xs font-semibold text-slate-500 block mb-1">Type d'Alimentation</label><Input value={croissance.alimentationType} onChange={e=>setCroissance({...croissance, alimentationType: e.target.value})} placeholder="Allaitement exclusif, mixte, diversification, PPN..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Nombre de repas</label><Input value={croissance.nbRepas} onChange={e=>setCroissance({...croissance, nbRepas: e.target.value})} className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Qualité de l'appétit</label><Input value={croissance.qualiteAppetit} onChange={e=>setCroissance({...croissance, qualiteAppetit: e.target.value})} placeholder="Bon, capricieux, anorexie..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Troubles & Carences Suspectées</label><Input value={croissance.troublesAlim} onChange={e=>setCroissance({...croissance, troublesAlim: e.target.value})} placeholder="Régurgitations, vomissements, carences..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Analyse des Courbes (Poids/Taille/PC)</label><Input value={croissance.courbes} onChange={e=>setCroissance({...croissance, courbes: e.target.value})} placeholder="Dans la norme, cassure, surpoids..." className="bg-white"/></div>
+                                    <div className="md:col-span-2"><label htmlFor="f-pediatriepage-821" className="text-xs font-semibold text-slate-500 block mb-1">Type d'Alimentation</label><Input value={croissance.alimentationType} onChange={e=>setCroissance({...croissance, alimentationType: e.target.value})} placeholder="Allaitement exclusif, mixte, diversification, PPN..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-822" className="text-xs font-semibold text-slate-500 block mb-1">Nombre de repas</label><Input id="f-pediatriepage-821" value={croissance.nbRepas} onChange={e=>setCroissance({...croissance, nbRepas: e.target.value})} className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-823" className="text-xs font-semibold text-slate-500 block mb-1">Qualité de l'appétit</label><Input id="f-pediatriepage-822" value={croissance.qualiteAppetit} onChange={e=>setCroissance({...croissance, qualiteAppetit: e.target.value})} placeholder="Bon, capricieux, anorexie..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-824" className="text-xs font-semibold text-slate-500 block mb-1">Troubles & Carences Suspectées</label><Input id="f-pediatriepage-823" value={croissance.troublesAlim} onChange={e=>setCroissance({...croissance, troublesAlim: e.target.value})} placeholder="Régurgitations, vomissements, carences..." className="bg-white"/></div>
+                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Analyse des Courbes (Poids/Taille/PC)</label><Input id="f-pediatriepage-824" value={croissance.courbes} onChange={e=>setCroissance({...croissance, courbes: e.target.value})} placeholder="Dans la norme, cassure, surpoids..." className="bg-white"/></div>
                                  </div>
                                </div>
 
                                <div className="space-y-4">
                                  <h4 className="text-sm font-semibold text-orange-700 border-b border-orange-100 pb-1">Jalons Moteurs Globaux</h4>
                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Tenue de la Tête (âge acquis)</label><Input value={croissance.tenueTete} onChange={e=>setCroissance({...croissance, tenueTete: e.target.value})} placeholder="Ex: à 3 mois / Non acquis" className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Position Assise (âge acquis)</label><Input value={croissance.positionAssise} onChange={e=>setCroissance({...croissance, positionAssise: e.target.value})} placeholder="Ex: à 7 mois / Non acquis" className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Marche (âge acquis)</label><Input value={croissance.marche} onChange={e=>setCroissance({...croissance, marche: e.target.value})} placeholder="Ex: à 14 mois / Non acquis" className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-832" className="text-xs font-semibold text-slate-500 block mb-1">Tenue de la Tête (âge acquis)</label><Input value={croissance.tenueTete} onChange={e=>setCroissance({...croissance, tenueTete: e.target.value})} placeholder="Ex: à 3 mois / Non acquis" className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-833" className="text-xs font-semibold text-slate-500 block mb-1">Position Assise (âge acquis)</label><Input id="f-pediatriepage-832" value={croissance.positionAssise} onChange={e=>setCroissance({...croissance, positionAssise: e.target.value})} placeholder="Ex: à 7 mois / Non acquis" className="bg-white"/></div>
+                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Marche (âge acquis)</label><Input id="f-pediatriepage-833" value={croissance.marche} onChange={e=>setCroissance({...croissance, marche: e.target.value})} placeholder="Ex: à 14 mois / Non acquis" className="bg-white"/></div>
                                  </div>
                                </div>
 
                                <div className="space-y-4">
                                  <h4 className="text-sm font-semibold text-orange-700 border-b border-orange-100 pb-1">Cognitif, Sensoriel & Scolarité</h4>
                                  <div className="grid grid-cols-2 gap-3">
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Motricité Fine / Préhension</label><Input value={croissance.motriciteFine} onChange={e=>setCroissance({...croissance, motriciteFine: e.target.value})} placeholder="Pince, transfert d'objets..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Langage & Ouïe</label><Input value={croissance.langage} onChange={e=>setCroissance({...croissance, langage: e.target.value})} placeholder="Lallation, premiers mots, phrases..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Sociabilité & Comportement</label><Input value={croissance.sociabilite} onChange={e=>setCroissance({...croissance, sociabilite: e.target.value})} placeholder="Sourire réponse, regard..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Scolarité / Apprentissage</label><Input value={croissance.scolarite} onChange={e=>setCroissance({...croissance, scolarite: e.target.value})} placeholder="Niveau scolaire, difficultés..." className="bg-white"/></div>
-                                    <div className="col-span-2"><label className="text-xs font-semibold text-slate-500 block mb-1">Dentition (Poussées)</label><Input value={croissance.dentition} onChange={e=>setCroissance({...croissance, dentition: e.target.value})} placeholder="Nb de dents, etc." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-841" className="text-xs font-semibold text-slate-500 block mb-1">Motricité Fine / Préhension</label><Input value={croissance.motriciteFine} onChange={e=>setCroissance({...croissance, motriciteFine: e.target.value})} placeholder="Pince, transfert d'objets..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-842" className="text-xs font-semibold text-slate-500 block mb-1">Langage & Ouïe</label><Input id="f-pediatriepage-841" value={croissance.langage} onChange={e=>setCroissance({...croissance, langage: e.target.value})} placeholder="Lallation, premiers mots, phrases..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-843" className="text-xs font-semibold text-slate-500 block mb-1">Sociabilité & Comportement</label><Input id="f-pediatriepage-842" value={croissance.sociabilite} onChange={e=>setCroissance({...croissance, sociabilite: e.target.value})} placeholder="Sourire réponse, regard..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-844" className="text-xs font-semibold text-slate-500 block mb-1">Scolarité / Apprentissage</label><Input id="f-pediatriepage-843" value={croissance.scolarite} onChange={e=>setCroissance({...croissance, scolarite: e.target.value})} placeholder="Niveau scolaire, difficultés..." className="bg-white"/></div>
+                                    <div className="col-span-2"><label className="text-xs font-semibold text-slate-500 block mb-1">Dentition (Poussées)</label><Input id="f-pediatriepage-844" value={croissance.dentition} onChange={e=>setCroissance({...croissance, dentition: e.target.value})} placeholder="Nb de dents, etc." className="bg-white"/></div>
                                  </div>
                                </div>
                             </div>
@@ -854,8 +854,8 @@ export default function PediatriePage() {
                                <h3 className="text-md font-semibold flex items-center text-emerald-800"><Syringe className="w-5 h-5 mr-2"/>Vaccination (Programme Élargi)</h3>
                                
                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-emerald-100 pb-4">
-                                 <div><label className="text-xs font-semibold text-slate-500 block mb-1">Le carnet de vaccination est-il à jour ?</label>
-                                    <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm focus-visible:ring-emerald-500" value={vaccination.carnetAJour} onChange={e=>setVaccination({...vaccination, carnetAJour: e.target.value})}>
+                                 <div><label htmlFor="f-pediatriepage-856" className="text-xs font-semibold text-slate-500 block mb-1">Le carnet de vaccination est-il à jour ?</label>
+                                    <select id="f-pediatriepage-856" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm focus-visible:ring-emerald-500" value={vaccination.carnetAJour} onChange={e=>setVaccination({...vaccination, carnetAJour: e.target.value})}>
                                       <option>Oui, à jour</option><option>Non, retard constaté</option><option>Carnet perdu / absent</option>
                                     </select>
                                  </div>
@@ -891,17 +891,17 @@ export default function PediatriePage() {
                                  <h4 className="text-sm font-semibold text-indigo-700 border-b border-indigo-100 pb-1">Contexte Périnatal</h4>
                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">ATCD Maternels</label><Textarea value={neonat.atcdMaternels} onChange={e=>setNeonat({...neonat, atcdMaternels: e.target.value})} placeholder="Âge, Parité, Maladies..." className="min-h-[50px] bg-white"/></div>
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Sérologies Maternelles</label><Textarea value={neonat.serologiesMat} onChange={e=>setNeonat({...neonat, serologiesMat: e.target.value})} placeholder="VIH, Syphilis, AgHBs, Groupe Sanguin..." className="min-h-[50px] bg-white"/></div>
+                                   <div><label htmlFor="f-pediatriepage-893" className="text-xs font-semibold text-slate-500 block mb-1">Sérologies Maternelles</label><Textarea value={neonat.serologiesMat} onChange={e=>setNeonat({...neonat, serologiesMat: e.target.value})} placeholder="VIH, Syphilis, AgHBs, Groupe Sanguin..." className="min-h-[50px] bg-white"/></div>
                                  </div>
                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Déroulement Grossesse</label><Input value={neonat.deroulementGrossesse} onChange={e=>setNeonat({...neonat, deroulementGrossesse: e.target.value})} placeholder="Fièvre, Suivi régulier..." className="bg-white"/></div>
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Mode d'accouchement</label>
-                                     <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={neonat.modeAccouchement} onChange={e=>setNeonat({...neonat, modeAccouchement: e.target.value})}>
+                                   <div><label htmlFor="f-pediatriepage-896" className="text-xs font-semibold text-slate-500 block mb-1">Déroulement Grossesse</label><Input id="f-pediatriepage-893" value={neonat.deroulementGrossesse} onChange={e=>setNeonat({...neonat, deroulementGrossesse: e.target.value})} placeholder="Fièvre, Suivi régulier..." className="bg-white"/></div>
+                                   <div><label htmlFor="f-pediatriepage-897" className="text-xs font-semibold text-slate-500 block mb-1">Mode d'accouchement</label>
+                                     <select id="f-pediatriepage-896" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={neonat.modeAccouchement} onChange={e=>setNeonat({...neonat, modeAccouchement: e.target.value})}>
                                         <option>Voie Basse Spontanée</option><option>Voie Basse Instrumentale</option><option>Césarienne Urgence</option><option>Césarienne Programmée</option>
                                      </select>
                                    </div>
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Aspect Liquide Amniotique</label>
-                                      <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={neonat.liquideAmniotique} onChange={e=>setNeonat({...neonat, liquideAmniotique: e.target.value})}>
+                                   <div><label htmlFor="f-pediatriepage-902" className="text-xs font-semibold text-slate-500 block mb-1">Aspect Liquide Amniotique</label>
+                                      <select id="f-pediatriepage-902" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={neonat.liquideAmniotique} onChange={e=>setNeonat({...neonat, liquideAmniotique: e.target.value})}>
                                         <option>Clair</option><option>Teinté (Méconial)</option><option>Purulent</option><option>Hémorragique</option>
                                      </select>
                                    </div>
@@ -911,14 +911,14 @@ export default function PediatriePage() {
                                <div className="space-y-4">
                                  <h4 className="text-sm font-semibold text-indigo-700 border-b border-indigo-100 pb-1">Adaptation à la vie extra-utérine</h4>
                                  <div className="grid grid-cols-3 gap-3">
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Apgar 1 min</label><Input type="number" value={neonat.apgar1} onChange={e=>setNeonat({...neonat, apgar1: e.target.value})} className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Apgar 5 min</label><Input type="number" value={neonat.apgar5} onChange={e=>setNeonat({...neonat, apgar5: e.target.value})} className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Apgar 10 min</label><Input type="number" value={neonat.apgar10} onChange={e=>setNeonat({...neonat, apgar10: e.target.value})} className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-913" className="text-xs font-semibold text-slate-500 block mb-1">Apgar 1 min</label><Input type="number" value={neonat.apgar1} onChange={e=>setNeonat({...neonat, apgar1: e.target.value})} className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-914" className="text-xs font-semibold text-slate-500 block mb-1">Apgar 5 min</label><Input id="f-pediatriepage-913" type="number" value={neonat.apgar5} onChange={e=>setNeonat({...neonat, apgar5: e.target.value})} className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-915" className="text-xs font-semibold text-slate-500 block mb-1">Apgar 10 min</label><Input id="f-pediatriepage-914" type="number" value={neonat.apgar10} onChange={e=>setNeonat({...neonat, apgar10: e.target.value})} className="bg-white"/></div>
                                  </div>
                                  <div className="grid grid-cols-2 gap-3">
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Score de Silverman (Détresse Resp.)</label><Input type="number" value={neonat.silverman} onChange={e=>setNeonat({...neonat, silverman: e.target.value})} placeholder="0 à 10" className="bg-white"/></div>
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Réanimation en salle ?</label>
-                                     <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={neonat.reanimation} onChange={e=>setNeonat({...neonat, reanimation: e.target.value})}>
+                                   <div><label htmlFor="f-pediatriepage-918" className="text-xs font-semibold text-slate-500 block mb-1">Score de Silverman (Détresse Resp.)</label><Input id="f-pediatriepage-915" type="number" value={neonat.silverman} onChange={e=>setNeonat({...neonat, silverman: e.target.value})} placeholder="0 à 10" className="bg-white"/></div>
+                                   <div><label htmlFor="f-pediatriepage-919" className="text-xs font-semibold text-slate-500 block mb-1">Réanimation en salle ?</label>
+                                     <select id="f-pediatriepage-918" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={neonat.reanimation} onChange={e=>setNeonat({...neonat, reanimation: e.target.value})}>
                                         <option>Non</option><option>Stimulation, Aspiration</option><option>Ventilation au Masque</option><option>Massage Cardiaque / Drogues</option>
                                      </select>
                                    </div>
@@ -928,13 +928,13 @@ export default function PediatriePage() {
                                <div className="space-y-4">
                                  <h4 className="text-sm font-semibold text-indigo-700 border-b border-indigo-100 pb-1">Examen initial & Mensurations</h4>
                                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Cri</label><Input value={neonat.cri} onChange={e=>setNeonat({...neonat, cri: e.target.value})} placeholder="Vigoureux, faible..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Tonus</label><Input value={neonat.tonus} onChange={e=>setNeonat({...neonat, tonus: e.target.value})} placeholder="Normal, hypotonie..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Réflexes Archaïques</label><Input value={neonat.reflexesArchaiques} onChange={e=>setNeonat({...neonat, reflexesArchaiques: e.target.value})} placeholder="Moro, succion..." className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Ictère</label><Input value={neonat.ictere} onChange={e=>setNeonat({...neonat, ictere: e.target.value})} placeholder="Non pertinent / Oui" className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-930" className="text-xs font-semibold text-slate-500 block mb-1">Cri</label><Input value={neonat.cri} onChange={e=>setNeonat({...neonat, cri: e.target.value})} placeholder="Vigoureux, faible..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-931" className="text-xs font-semibold text-slate-500 block mb-1">Tonus</label><Input id="f-pediatriepage-930" value={neonat.tonus} onChange={e=>setNeonat({...neonat, tonus: e.target.value})} placeholder="Normal, hypotonie..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-932" className="text-xs font-semibold text-slate-500 block mb-1">Réflexes Archaïques</label><Input id="f-pediatriepage-931" value={neonat.reflexesArchaiques} onChange={e=>setNeonat({...neonat, reflexesArchaiques: e.target.value})} placeholder="Moro, succion..." className="bg-white"/></div>
+                                    <div><label htmlFor="f-pediatriepage-933" className="text-xs font-semibold text-slate-500 block mb-1">Ictère</label><Input id="f-pediatriepage-932" value={neonat.ictere} onChange={e=>setNeonat({...neonat, ictere: e.target.value})} placeholder="Non pertinent / Oui" className="bg-white"/></div>
                                  </div>
                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Mensurations (T/P/PC) NNaiss.</label><Input value={neonat.mensurationsNaiss} onChange={e=>setNeonat({...neonat, mensurationsNaiss: e.target.value})} placeholder="Ex: 3.2kg, 50cm, PC 35cm" className="bg-white"/></div>
+                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Mensurations (T/P/PC) NNaiss.</label><Input id="f-pediatriepage-933" value={neonat.mensurationsNaiss} onChange={e=>setNeonat({...neonat, mensurationsNaiss: e.target.value})} placeholder="Ex: 3.2kg, 50cm, PC 35cm" className="bg-white"/></div>
                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Soins Précoces & Traitement</label><Textarea value={neonat.traitementNaiss} onChange={e=>setNeonat({...neonat, traitementNaiss: e.target.value})} placeholder="Soin cordon, collyre, Vit K..." className="min-h-[40px] bg-white"/></div>
                                  </div>
                                </div>
@@ -1058,8 +1058,8 @@ export default function PediatriePage() {
                         )}
                         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
                           <div className="flex items-center space-x-3 w-full md:w-auto">
-                            <label className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Sortie :</label>
-                            <select
+                            <label htmlFor="f-pediatriepage-1060" className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Sortie :</label>
+                            <select id="f-pediatriepage-1060"
                               className="w-full md:w-64 h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-400"
                               value={transferTarget}
                               onChange={(e) => setTransferTarget(e.target.value)}

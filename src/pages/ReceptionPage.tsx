@@ -294,17 +294,17 @@ export default function ReceptionPage() {
                 )}
 
                 <div>
-                  <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom complet <span className="text-red-500">*</span></label>
-                  <Input value={name} onChange={e => setName(e.target.value)} required placeholder="Ex: Aissatou Diallo" />
+                  <label htmlFor="f-receptionpage-296" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom complet <span className="text-red-500">*</span></label>
+                  <Input id="f-receptionpage-296" value={name} onChange={e => setName(e.target.value)} required placeholder="Ex: Aissatou Diallo" />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Âge <span className="text-red-500">*</span></label>
-                    <Input type="number" value={age} onChange={e => setAge(e.target.value)} required placeholder="Années" min="0" max="120" />
+                    <label htmlFor="f-receptionpage-301" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Âge <span className="text-red-500">*</span></label>
+                    <Input id="f-receptionpage-301" type="number" value={age} onChange={e => setAge(e.target.value)} required placeholder="Années" min="0" max="120" />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Sexe <span className="text-red-500">*</span></label>
-                    <select
+                    <label htmlFor="f-receptionpage-305" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Sexe <span className="text-red-500">*</span></label>
+                    <select id="f-receptionpage-305"
                       className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                       value={gender}
                       onChange={e => setGender(e.target.value as 'M' | 'F')}
@@ -316,43 +316,43 @@ export default function ReceptionPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom du père</label>
-                    <Input value={fatherName} onChange={e => setFatherName(e.target.value)} placeholder="Ex: Amadou Diallo" />
+                    <label htmlFor="f-receptionpage-318" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom du père</label>
+                    <Input id="f-receptionpage-318" value={fatherName} onChange={e => setFatherName(e.target.value)} placeholder="Ex: Amadou Diallo" />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom de la mère</label>
-                    <Input value={motherName} onChange={e => setMotherName(e.target.value)} placeholder="Ex: Fatoumata Barry" />
+                    <label htmlFor="f-receptionpage-322" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom de la mère</label>
+                    <Input id="f-receptionpage-322" value={motherName} onChange={e => setMotherName(e.target.value)} placeholder="Ex: Fatoumata Barry" />
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Téléphone</label>
-                  <Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ex: 622 00 00 00" />
+                  <label htmlFor="f-receptionpage-327" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Téléphone</label>
+                  <Input id="f-receptionpage-327" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ex: 622 00 00 00" />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Quartier</label>
-                    <Input value={neighborhood} onChange={e => setNeighborhood(e.target.value)} placeholder="Ex: Ratoma, Kipé" />
+                    <label htmlFor="f-receptionpage-332" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Quartier</label>
+                    <Input id="f-receptionpage-332" value={neighborhood} onChange={e => setNeighborhood(e.target.value)} placeholder="Ex: Ratoma, Kipé" />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Ville</label>
-                    <Input value={city} onChange={e => setCity(e.target.value)} placeholder="Ex: Conakry" />
+                    <label htmlFor="f-receptionpage-336" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Ville</label>
+                    <Input id="f-receptionpage-336" value={city} onChange={e => setCity(e.target.value)} placeholder="Ex: Conakry" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                     <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Profession</label>
-                     <Input value={profession} onChange={e => setProfession(e.target.value)} placeholder="Ex: Enseignant" />
+                     <label htmlFor="f-receptionpage-342" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Profession</label>
+                     <Input id="f-receptionpage-342" value={profession} onChange={e => setProfession(e.target.value)} placeholder="Ex: Enseignant" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                      <div>
-                        <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Gr. Sanguin</label>
-                        <select className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm" value={bloodGroup} onChange={e => setBloodGroup(e.target.value)}>
+                        <label htmlFor="f-receptionpage-347" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Gr. Sanguin</label>
+                        <select id="f-receptionpage-347" className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm" value={bloodGroup} onChange={e => setBloodGroup(e.target.value)}>
                            <option value="">-</option><option value="A">A</option><option value="B">B</option><option value="AB">AB</option><option value="O">O</option>
                         </select>
                      </div>
                      <div>
-                        <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Rhésus</label>
-                        <select className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm" value={rhFactor} onChange={e => setRhFactor(e.target.value)}>
+                        <label htmlFor="f-receptionpage-353" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Rhésus</label>
+                        <select id="f-receptionpage-353" className="w-full h-9 rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm" value={rhFactor} onChange={e => setRhFactor(e.target.value)}>
                            <option value="">-</option><option value="+">+</option><option value="-">-</option>
                         </select>
                      </div>
@@ -362,12 +362,12 @@ export default function ReceptionPage() {
                    <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Personne à prévenir / Accompagnant</h4>
                    <div className="grid grid-cols-2 gap-4">
                       <div>
-                         <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom complet</label>
-                         <Input value={companionName} onChange={e => setCompanionName(e.target.value)} placeholder="Ex: Ousmane Sow" />
+                         <label htmlFor="f-receptionpage-364" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Nom complet</label>
+                         <Input id="f-receptionpage-364" value={companionName} onChange={e => setCompanionName(e.target.value)} placeholder="Ex: Ousmane Sow" />
                       </div>
                       <div>
-                         <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Contact</label>
-                         <Input value={companionPhone} onChange={e => setCompanionPhone(e.target.value)} placeholder="Téléphone" />
+                         <label htmlFor="f-receptionpage-368" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Contact</label>
+                         <Input id="f-receptionpage-368" value={companionPhone} onChange={e => setCompanionPhone(e.target.value)} placeholder="Téléphone" />
                       </div>
                    </div>
                 </div>
@@ -375,8 +375,8 @@ export default function ReceptionPage() {
                 {admissionMode === 'consultation' && (
                   <>
                     <div className="pt-2">
-                      <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Orientation (Service) <span className="text-red-500">*</span></label>
-                      <select
+                      <label htmlFor="f-receptionpage-377" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Orientation (Service) <span className="text-red-500">*</span></label>
+                      <select id="f-receptionpage-377"
                         className="w-full h-10 rounded-md border-2 border-blue-100 bg-blue-50/30 px-3 py-1 text-sm font-medium text-blue-900 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-600"
                         value={targetService}
                         onChange={e => setTargetService(e.target.value)}
@@ -394,8 +394,8 @@ export default function ReceptionPage() {
                         </h4>
 
                         <div>
-                           <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Motif principal de la visite <span className="text-red-500">*</span></label>
-                           <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={motifPrincipal} onChange={e => setMotifPrincipal(e.target.value)}>
+                           <label htmlFor="f-receptionpage-396" className="text-xs font-semibold text-slate-700 mb-1.5 block">Motif principal de la visite <span className="text-red-500">*</span></label>
+                           <select id="f-receptionpage-396" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={motifPrincipal} onChange={e => setMotifPrincipal(e.target.value)}>
                               <option value="Consultation gynecologique">Consultation gynécologique</option>
                               <option value="Consultation prenatale">Consultation prénatale</option>
                               <option value="Suivi de grossesse">Suivi de grossesse</option>
@@ -409,8 +409,8 @@ export default function ReceptionPage() {
 
                         <div className="grid grid-cols-2 gap-4">
                            <div>
-                              <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Situation Obstétricale</label>
-                              <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={situationObstetricale} onChange={e => setSituationObstetricale(e.target.value)}>
+                              <label htmlFor="f-receptionpage-411" className="text-xs font-semibold text-slate-700 mb-1.5 block">Situation Obstétricale</label>
+                              <select id="f-receptionpage-411" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={situationObstetricale} onChange={e => setSituationObstetricale(e.target.value)}>
                                  <option value="Pas de grossesse en cours">Pas de grossesse en cours</option>
                                  <option value="Grossesse en cours">Grossesse en cours</option>
                                  <option value="Post-partum">Post-partum</option>
@@ -419,8 +419,8 @@ export default function ReceptionPage() {
                               </select>
                            </div>
                            <div>
-                              <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Type d'admission</label>
-                              <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={typeAdmission} onChange={e => setTypeAdmission(e.target.value)}>
+                              <label htmlFor="f-receptionpage-421" className="text-xs font-semibold text-slate-700 mb-1.5 block">Type d'admission</label>
+                              <select id="f-receptionpage-421" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={typeAdmission} onChange={e => setTypeAdmission(e.target.value)}>
                                  <option value="Consultation externe">Consultation externe</option>
                                  <option value="Hospitalisation programmee">Hospitalisation programmée</option>
                                  <option value="Urgence">Urgence</option>
@@ -431,37 +431,37 @@ export default function ReceptionPage() {
 
                         <div className="grid grid-cols-2 gap-4">
                            <div>
-                              <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Grossesses antérieures (G)</label>
-                              <Input type="number" min="0" value={grossessesAnterieures} onChange={e => setGrossessesAnterieures(e.target.value)} className="bg-white" />
+                              <label htmlFor="f-receptionpage-433" className="text-xs font-semibold text-slate-700 mb-1.5 block">Grossesses antérieures (G)</label>
+                              <Input id="f-receptionpage-433" type="number" min="0" value={grossessesAnterieures} onChange={e => setGrossessesAnterieures(e.target.value)} className="bg-white" />
                            </div>
                            <div>
-                              <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Parités (P)</label>
-                              <Input type="number" min="0" value={parites} onChange={e => setParites(e.target.value)} className="bg-white" />
+                              <label htmlFor="f-receptionpage-437" className="text-xs font-semibold text-slate-700 mb-1.5 block">Parités (P)</label>
+                              <Input id="f-receptionpage-437" type="number" min="0" value={parites} onChange={e => setParites(e.target.value)} className="bg-white" />
                            </div>
                         </div>
 
                         {situationObstetricale === 'Grossesse en cours' && (
                           <div>
-                             <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Âge gestationnel (si connu)</label>
-                             <Input value={ageGestationnel} onChange={e => setAgeGestationnel(e.target.value)} placeholder="Ex: 2ème trimestre, 16 SA" className="bg-white" />
+                             <label htmlFor="f-receptionpage-444" className="text-xs font-semibold text-slate-700 mb-1.5 block">Âge gestationnel (si connu)</label>
+                             <Input id="f-receptionpage-444" value={ageGestationnel} onChange={e => setAgeGestationnel(e.target.value)} placeholder="Ex: 2ème trimestre, 16 SA" className="bg-white" />
                           </div>
                         )}
 
                         <div className="space-y-3 pt-2">
-                           <label className="flex items-center space-x-3 text-sm font-medium text-rose-900 bg-rose-100 p-3 rounded-lg border border-rose-200 cursor-pointer">
+                           <label htmlFor="f-receptionpage-450" className="flex items-center space-x-3 text-sm font-medium text-rose-900 bg-rose-100 p-3 rounded-lg border border-rose-200 cursor-pointer">
                               <input type="checkbox" checked={urgence} onChange={e => setUrgence(e.target.checked)} className="w-4 h-4 text-rose-600 rounded" />
                               <span>Marquer comme urgence obstétricale</span>
                            </label>
                            {urgence && (
-                              <Input value={urgenceDesc} onChange={e => setUrgenceDesc(e.target.value)} placeholder="Motif de l'urgence..." className="bg-white border-rose-300 focus-visible:ring-rose-500" required />
+                              <Input id="f-receptionpage-450" value={urgenceDesc} onChange={e => setUrgenceDesc(e.target.value)} placeholder="Motif de l'urgence..." className="bg-white border-rose-300 focus-visible:ring-rose-500" required />
                            )}
 
-                           <label className="flex items-center space-x-3 text-sm font-medium text-slate-700 bg-white p-3 rounded-lg border border-slate-200 cursor-pointer">
+                           <label htmlFor="f-receptionpage-458" className="flex items-center space-x-3 text-sm font-medium text-slate-700 bg-white p-3 rounded-lg border border-slate-200 cursor-pointer">
                               <input type="checkbox" checked={referee} onChange={e => setReferee(e.target.checked)} className="w-4 h-4 text-blue-600 rounded" />
                               <span>Patiente référée (d'un autre centre)</span>
                            </label>
                            {referee && (
-                              <Input value={refereeDesc} onChange={e => setRefereeDesc(e.target.value)} placeholder="Centre d'origine et motif..." className="bg-white" required />
+                              <Input id="f-receptionpage-458" value={refereeDesc} onChange={e => setRefereeDesc(e.target.value)} placeholder="Centre d'origine et motif..." className="bg-white" required />
                            )}
                         </div>
                       </div>
@@ -474,8 +474,8 @@ export default function ReceptionPage() {
                         </h4>
 
                         <div>
-                           <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Motif principal de la visite <span className="text-red-500">*</span></label>
-                           <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={pedMotif} onChange={e => setPedMotif(e.target.value)}>
+                           <label htmlFor="f-receptionpage-476" className="text-xs font-semibold text-slate-700 mb-1.5 block">Motif principal de la visite <span className="text-red-500">*</span></label>
+                           <select id="f-receptionpage-476" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={pedMotif} onChange={e => setPedMotif(e.target.value)}>
                               <option value="Consultation routine">Consultation routine</option>
                               <option value="Vaccination">Vaccination</option>
                               <option value="Fievre">Fièvre</option>
@@ -490,19 +490,19 @@ export default function ReceptionPage() {
 
                         <div className="grid grid-cols-2 gap-4">
                            <div>
-                              <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Poids estimé (kg)</label>
-                              <Input type="number" step="0.1" value={pedPoids} onChange={e => setPedPoids(e.target.value)} className="bg-white" />
+                              <label htmlFor="f-receptionpage-492" className="text-xs font-semibold text-slate-700 mb-1.5 block">Poids estimé (kg)</label>
+                              <Input id="f-receptionpage-492" type="number" step="0.1" value={pedPoids} onChange={e => setPedPoids(e.target.value)} className="bg-white" />
                            </div>
                            <div>
-                              <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Temp. estimée (°C)</label>
-                              <Input type="number" step="0.1" value={pedTemp} onChange={e => setPedTemp(e.target.value)} className="bg-white" />
+                              <label htmlFor="f-receptionpage-496" className="text-xs font-semibold text-slate-700 mb-1.5 block">Temp. estimée (°C)</label>
+                              <Input id="f-receptionpage-496" type="number" step="0.1" value={pedTemp} onChange={e => setPedTemp(e.target.value)} className="bg-white" />
                            </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
-                               <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Situation nutritionnelle apparente</label>
-                               <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={pedNutrition} onChange={e => setPedNutrition(e.target.value)}>
+                               <label htmlFor="f-receptionpage-503" className="text-xs font-semibold text-slate-700 mb-1.5 block">Situation nutritionnelle apparente</label>
+                               <select id="f-receptionpage-503" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={pedNutrition} onChange={e => setPedNutrition(e.target.value)}>
                                   <option value="Normal">Normal</option>
                                   <option value="Maigre">Maigre</option>
                                   <option value="Tres maigre">Très maigre</option>
@@ -511,8 +511,8 @@ export default function ReceptionPage() {
                                </select>
                             </div>
                             <div>
-                               <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Signes de danger généraux</label>
-                               <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={pedSignes} onChange={e => setPedSignes(e.target.value)}>
+                               <label htmlFor="f-receptionpage-513" className="text-xs font-semibold text-slate-700 mb-1.5 block">Signes de danger généraux</label>
+                               <select id="f-receptionpage-513" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm" value={pedSignes} onChange={e => setPedSignes(e.target.value)}>
                                   <option value="">(Aucun)</option>
                                   <option value="Ne boit pas / Ne tete pas">Ne boit pas / Ne tète pas</option>
                                   <option value="Vomit tout">Vomit tout</option>
@@ -523,20 +523,20 @@ export default function ReceptionPage() {
                         </div>
 
                         <div className="space-y-3 pt-2">
-                           <label className="flex items-center space-x-3 text-sm font-medium text-sky-900 bg-sky-100 p-3 rounded-lg border border-sky-200 cursor-pointer">
+                           <label htmlFor="f-receptionpage-525" className="flex items-center space-x-3 text-sm font-medium text-sky-900 bg-sky-100 p-3 rounded-lg border border-sky-200 cursor-pointer">
                               <input type="checkbox" checked={pedUrgence} onChange={e => setPedUrgence(e.target.checked)} className="w-4 h-4 text-sky-600 rounded" />
                               <span>Marquer comme urgence pédiatrique</span>
                            </label>
                            {pedUrgence && (
-                              <Input value={pedUrgenceDesc} onChange={e => setPedUrgenceDesc(e.target.value)} placeholder="Type (convulsions, détresse repiratoire, choc...)" className="bg-white border-sky-300 focus-visible:ring-sky-500" required />
+                              <Input id="f-receptionpage-525" value={pedUrgenceDesc} onChange={e => setPedUrgenceDesc(e.target.value)} placeholder="Type (convulsions, détresse repiratoire, choc...)" className="bg-white border-sky-300 focus-visible:ring-sky-500" required />
                            )}
 
-                           <label className="flex items-center space-x-3 text-sm font-medium text-slate-700 bg-white p-3 rounded-lg border border-slate-200 cursor-pointer">
+                           <label htmlFor="f-receptionpage-533" className="flex items-center space-x-3 text-sm font-medium text-slate-700 bg-white p-3 rounded-lg border border-slate-200 cursor-pointer">
                               <input type="checkbox" checked={pedRefere} onChange={e => setPedRefere(e.target.checked)} className="w-4 h-4 text-blue-600 rounded" />
                               <span>Enfant référé (d'un autre centre)</span>
                            </label>
                            {pedRefere && (
-                              <Input value={pedRefereDesc} onChange={e => setPedRefereDesc(e.target.value)} placeholder="Etablissement d'origine et motif..." className="bg-white" required />
+                              <Input id="f-receptionpage-533" value={pedRefereDesc} onChange={e => setPedRefereDesc(e.target.value)} placeholder="Etablissement d'origine et motif..." className="bg-white" required />
                            )}
                         </div>
                       </div>
@@ -547,8 +547,8 @@ export default function ReceptionPage() {
                 {admissionMode === 'exam_direct' && (
                   <div className="pt-4 mt-4 border-t border-purple-100 space-y-4">
                     <div>
-                      <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Prescripteur externe</label>
-                      <Input value={externalPrescriber} onChange={e => setExternalPrescriber(e.target.value)} placeholder="Ex: Dr Camara (Clinique Kipé)" className="bg-white" />
+                      <label htmlFor="f-receptionpage-549" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Prescripteur externe</label>
+                      <Input id="f-receptionpage-549" value={externalPrescriber} onChange={e => setExternalPrescriber(e.target.value)} placeholder="Ex: Dr Camara (Clinique Kipé)" className="bg-white" />
                     </div>
                     {activeModules.laboratoire && (
                       <div className="bg-purple-50/50 border border-purple-100 rounded-xl p-4 space-y-2">

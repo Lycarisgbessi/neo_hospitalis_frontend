@@ -180,7 +180,7 @@ await clickBtn("Dicter l'examen"); await waitText("Dictée Médicale");
 const DICTEE_V1 = REAL
   ? "Le patient présente une douleur thoracique à l'effort depuis une semaine avec essoufflement. Température 38 virgule 5, tension 12 sur 8, pouls 90, poids 80 kilos, taille 175 centimètres, saturation 98. À l'auscultation, les bruits du cœur sont réguliers sans souffle, murmure vésiculaire normal. Je prescris de l'aspirine 100 milligrammes une fois par jour pendant sept jours. Je demande une NFS et une goutte épaisse. Je le transfère en cardiologie. Diagnostic retenu : insuffisance coronaire suspectée."
   : "The patient complains of chest pain and shortness of breath on exertion for a week. Temperature 37.2, blood pressure 14 over 9, pulse 88, weight 82 kilos, height 178. On auscultation, regular heart sounds. I prescribe aspirin 100 mg once daily for 7 days. I order a complete blood count and a troponin. I refer him to cardiology. Retained diagnosis: suspected coronary insufficiency.";
-await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Le patient se plaint'))`, DICTEE_V1);
+await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('dictée apparaîtra ici'))`, DICTEE_V1);
 await sleep(300);
 await clickBtn("Analyser la dictée");
 // Attendre l'aperçu (mock : interception instantanée ; réel : appel GLM effectif)
@@ -243,7 +243,7 @@ mockResponse = SCENARIO_HOSPITALISATION; // le prochain appel IA reçoit le scé
 const DICTEE_V3 = REAL
   ? "Patiente de 35 ans, pneumonie sévère avec fièvre à 39 degrés, toux productive et altération de l'état général. Je décide de l'hospitaliser pour antibiothérapie intraveineuse et surveillance. Diagnostic retenu : pneumonie communautaire lobaire."
   : "Severe pneumonia with fever at 39. I decide to hospitalize her. Diagnosis: community-acquired lobar pneumonia.";
-await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Le patient se plaint'))`, DICTEE_V3);
+await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('dictée apparaîtra ici'))`, DICTEE_V3);
 await sleep(300);
 await clickBtn("Analyser la dictée");
 let ok3 = false;

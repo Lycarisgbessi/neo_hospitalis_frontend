@@ -720,8 +720,8 @@ export default function GynecoPage() {
                             <h3 className="text-md font-semibold mb-4 flex items-center text-slate-800"><AlertCircle className="w-5 h-5 mr-2 text-slate-400"/> Motif et Antécédents</h3>
                             <div className="space-y-4">
                               <div>
-                                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 block">Motif Principal</label>
-                                <Input value={chiefComplaint} onChange={e => setChiefComplaint(e.target.value)} placeholder="Raison de la venue..." className="bg-white" />
+                                <label htmlFor="f-gynecopage-722" className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 block">Motif Principal</label>
+                                <Input id="f-gynecopage-722" value={chiefComplaint} onChange={e => setChiefComplaint(e.target.value)} placeholder="Raison de la venue..." className="bg-white" />
                               </div>
                               <div className="grid grid-cols-2 gap-3">
                                 <div>
@@ -739,10 +739,10 @@ export default function GynecoPage() {
                           <div>
                             <h3 className="text-md font-semibold mb-4 flex items-center text-slate-800"><HeartPulse className="w-5 h-5 mr-2 text-slate-400"/> Constantes Vitales</h3>
                             <div className="grid grid-cols-2 gap-3">
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Tension (TA)</label><Input value={vitals.bloodPressure} onChange={e => setVitals({...vitals, bloodPressure: e.target.value})} placeholder="ex: 120/80" className="bg-white h-9"/></div>
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Poids (kg)</label><Input value={vitals.weight} onChange={e => setVitals({...vitals, weight: e.target.value})} placeholder="ex: 65" className="bg-white h-9"/></div>
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Pouls (bpm)</label><Input value={vitals.heartRate} onChange={e => setVitals({...vitals, heartRate: e.target.value})} placeholder="ex: 80" className="bg-white h-9"/></div>
-                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Temp. (°C)</label><Input value={vitals.temperature} onChange={e => setVitals({...vitals, temperature: e.target.value})} placeholder="ex: 37.2" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-gynecopage-741" className="text-xs font-semibold text-slate-500 block mb-1">Tension (TA)</label><Input value={vitals.bloodPressure} onChange={e => setVitals({...vitals, bloodPressure: e.target.value})} placeholder="ex: 120/80" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-gynecopage-742" className="text-xs font-semibold text-slate-500 block mb-1">Poids (kg)</label><Input id="f-gynecopage-741" value={vitals.weight} onChange={e => setVitals({...vitals, weight: e.target.value})} placeholder="ex: 65" className="bg-white h-9"/></div>
+                              <div><label htmlFor="f-gynecopage-743" className="text-xs font-semibold text-slate-500 block mb-1">Pouls (bpm)</label><Input id="f-gynecopage-742" value={vitals.heartRate} onChange={e => setVitals({...vitals, heartRate: e.target.value})} placeholder="ex: 80" className="bg-white h-9"/></div>
+                              <div><label className="text-xs font-semibold text-slate-500 block mb-1">Temp. (°C)</label><Input id="f-gynecopage-743" value={vitals.temperature} onChange={e => setVitals({...vitals, temperature: e.target.value})} placeholder="ex: 37.2" className="bg-white h-9"/></div>
                             </div>
                           </div>
                         </div>
@@ -767,10 +767,10 @@ export default function GynecoPage() {
                             <div className="bg-rose-50/50 p-6 rounded-xl border border-rose-100 space-y-4">
                                <h3 className="text-md font-semibold mb-4 flex items-center text-rose-800"><User className="w-5 h-5 mr-2"/>Gynécologie</h3>
                                <div className="grid grid-cols-2 gap-4">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Douleurs pelviennes</label><Input value={gyneco.douleurs} onChange={e=>setGyneco({...gyneco, douleurs: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Saignements/Pertes</label><Input value={gyneco.saignements} onChange={e=>setGyneco({...gyneco, saignements: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-769" className="text-xs font-semibold text-slate-500 block mb-1">Douleurs pelviennes</label><Input value={gyneco.douleurs} onChange={e=>setGyneco({...gyneco, douleurs: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-770" className="text-xs font-semibold text-slate-500 block mb-1">Saignements/Pertes</label><Input id="f-gynecopage-769" value={gyneco.saignements} onChange={e=>setGyneco({...gyneco, saignements: e.target.value})} className="bg-white"/></div>
                                </div>
-                               <div><label className="text-xs font-semibold text-slate-500 block mb-1">Troubles du cycle</label><Input value={gyneco.troublesCycle} onChange={e=>setGyneco({...gyneco, troublesCycle: e.target.value})} className="bg-white"/></div>
+                               <div><label className="text-xs font-semibold text-slate-500 block mb-1">Troubles du cycle</label><Input id="f-gynecopage-770" value={gyneco.troublesCycle} onChange={e=>setGyneco({...gyneco, troublesCycle: e.target.value})} className="bg-white"/></div>
                                
                                <div className="pt-2 border-t border-rose-100">
                                   <h4 className="text-sm font-semibold text-slate-700 mb-3">Examen Gynécologique</h4>
@@ -794,23 +794,23 @@ export default function GynecoPage() {
                                )}
 
                                <div className="grid grid-cols-2 gap-3">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">DDR</label><Input type="date" value={cpn.ddr} onChange={e=>setCpn({...cpn, ddr: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">SA Actuel</label><Input value={cpn.sa} onChange={e=>setCpn({...cpn, sa: e.target.value})} placeholder="ex: 24 SA" className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-796" className="text-xs font-semibold text-slate-500 block mb-1">DDR</label><Input type="date" value={cpn.ddr} onChange={e=>setCpn({...cpn, ddr: e.target.value})} className="bg-white"/></div>
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">SA Actuel</label><Input id="f-gynecopage-796" value={cpn.sa} onChange={e=>setCpn({...cpn, sa: e.target.value})} placeholder="ex: 24 SA" className="bg-white"/></div>
                                </div>
 
                                <div className="grid grid-cols-3 gap-3">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">HA (cm)</label><Input value={cpn.hu} onChange={e=>setCpn({...cpn, hu: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">BCF (bpm)</label><Input value={cpn.bcf} onChange={e=>setCpn({...cpn, bcf: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">MAF</label><Input value={cpn.maf} onChange={e=>setCpn({...cpn, maf: e.target.value})} placeholder="Présent" className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-801" className="text-xs font-semibold text-slate-500 block mb-1">HA (cm)</label><Input value={cpn.hu} onChange={e=>setCpn({...cpn, hu: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-802" className="text-xs font-semibold text-slate-500 block mb-1">BCF (bpm)</label><Input id="f-gynecopage-801" value={cpn.bcf} onChange={e=>setCpn({...cpn, bcf: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-803" className="text-xs font-semibold text-slate-500 block mb-1">MAF</label><Input id="f-gynecopage-802" value={cpn.maf} onChange={e=>setCpn({...cpn, maf: e.target.value})} placeholder="Présent" className="bg-white"/></div>
                                </div>
 
-                               <div><label className="text-xs font-semibold text-slate-500 block mb-1">Présentation fœtale</label><Input value={cpn.presentation} onChange={e=>setCpn({...cpn, presentation: e.target.value})} placeholder="Céphalique..." className="bg-white"/></div>
+                               <div><label className="text-xs font-semibold text-slate-500 block mb-1">Présentation fœtale</label><Input id="f-gynecopage-803" value={cpn.presentation} onChange={e=>setCpn({...cpn, presentation: e.target.value})} placeholder="Céphalique..." className="bg-white"/></div>
 
                                <div className="pt-2 border-t border-purple-100">
                                   <h4 className="text-sm font-semibold text-slate-700 mb-3">Dépistage & Bilan</h4>
                                   <div className="grid grid-cols-2 gap-3">
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Protéinurie</label><Input value={cpn.proteinesUrine} onChange={e=>setCpn({...cpn, proteinesUrine: e.target.value})} className="bg-white"/></div>
-                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Œdèmes</label><Input value={cpn.oedemes} onChange={e=>setCpn({...cpn, oedemes: e.target.value})} className="bg-white"/></div>
+                                    <div><label htmlFor="f-gynecopage-811" className="text-xs font-semibold text-slate-500 block mb-1">Protéinurie</label><Input value={cpn.proteinesUrine} onChange={e=>setCpn({...cpn, proteinesUrine: e.target.value})} className="bg-white"/></div>
+                                    <div><label className="text-xs font-semibold text-slate-500 block mb-1">Œdèmes</label><Input id="f-gynecopage-811" value={cpn.oedemes} onChange={e=>setCpn({...cpn, oedemes: e.target.value})} className="bg-white"/></div>
                                   </div>
                                   <div className="mt-3"><label className="text-xs font-semibold text-slate-500 block mb-1">Compte-rendu Écho</label><Textarea value={cpn.echo} onChange={e=>setCpn({...cpn, echo: e.target.value})} className="min-h-[60px] bg-white"/></div>
                                </div>
@@ -822,17 +822,17 @@ export default function GynecoPage() {
                                <h3 className="text-md font-semibold mb-4 flex items-center text-indigo-800"><Activity className="w-5 h-5 mr-2"/>Accouchement / Partogramme</h3>
                                
                                <div className="grid grid-cols-2 gap-3">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Dilatation (cm)</label><Input type="number" value={accouchement.dilatation} onChange={e=>setAccouchement({...accouchement, dilatation: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Membranes</label>
-                                    <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm" value={accouchement.membranes} onChange={e=>setAccouchement({...accouchement, membranes: e.target.value})}>
+                                  <div><label htmlFor="f-gynecopage-824" className="text-xs font-semibold text-slate-500 block mb-1">Dilatation (cm)</label><Input type="number" value={accouchement.dilatation} onChange={e=>setAccouchement({...accouchement, dilatation: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-825" className="text-xs font-semibold text-slate-500 block mb-1">Membranes</label>
+                                    <select id="f-gynecopage-824" className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm" value={accouchement.membranes} onChange={e=>setAccouchement({...accouchement, membranes: e.target.value})}>
                                       <option></option><option>Intactes</option><option>Rompues (Clair)</option><option>Rompues (Méconial)</option>
                                     </select>
                                   </div>
                                </div>
                                
                                <div className="grid grid-cols-2 gap-3">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Mode d'Accouch.</label>
-                                    <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm" value={accouchement.mode} onChange={e=>setAccouchement({...accouchement, mode: e.target.value})}>
+                                  <div><label htmlFor="f-gynecopage-833" className="text-xs font-semibold text-slate-500 block mb-1">Mode d'Accouch.</label>
+                                    <select id="f-gynecopage-833" className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm" value={accouchement.mode} onChange={e=>setAccouchement({...accouchement, mode: e.target.value})}>
                                       <option></option><option>Voie Basse Spontanée</option><option>Instrumentale</option><option>Césarienne</option>
                                     </select>
                                   </div>
@@ -840,9 +840,9 @@ export default function GynecoPage() {
                                </div>
 
                                <div className="grid grid-cols-3 gap-3">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Sexe</label><Input value={accouchement.sexe} onChange={e=>setAccouchement({...accouchement, sexe: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Poids (g)</label><Input value={accouchement.poidsNouveauNe} onChange={e=>setAccouchement({...accouchement, poidsNouveauNe: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Apgar</label><Input value={accouchement.apgar} onChange={e=>setAccouchement({...accouchement, apgar: e.target.value})} placeholder="ex: 9/10" className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-842" className="text-xs font-semibold text-slate-500 block mb-1">Sexe</label><Input value={accouchement.sexe} onChange={e=>setAccouchement({...accouchement, sexe: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-843" className="text-xs font-semibold text-slate-500 block mb-1">Poids (g)</label><Input id="f-gynecopage-842" value={accouchement.poidsNouveauNe} onChange={e=>setAccouchement({...accouchement, poidsNouveauNe: e.target.value})} className="bg-white"/></div>
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Apgar</label><Input id="f-gynecopage-843" value={accouchement.apgar} onChange={e=>setAccouchement({...accouchement, apgar: e.target.value})} placeholder="ex: 9/10" className="bg-white"/></div>
                                </div>
 
                                <div><label className="text-xs font-semibold text-slate-500 block mb-1">Délivrance / Suites</label><Textarea value={accouchement.delivrance} onChange={e=>setAccouchement({...accouchement, delivrance: e.target.value})} placeholder="Complication, hémorragie..." className="min-h-[60px] bg-white"/></div>
@@ -852,10 +852,10 @@ export default function GynecoPage() {
                           {consultType === 'pf' && (
                             <div className="bg-teal-50/50 p-6 rounded-xl border border-teal-100 space-y-4">
                                <h3 className="text-md font-semibold mb-4 flex items-center text-teal-800"><Users className="w-5 h-5 mr-2"/>Planification Familiale</h3>
-                               <div><label className="text-xs font-semibold text-slate-500 block mb-1">Désir d'enfant / Objectif</label><Input value={pf.desirDEnfant} onChange={e=>setPf({...pf, desirDEnfant: e.target.value})} className="bg-white"/></div>
-                               <div><label className="text-xs font-semibold text-slate-500 block mb-1">Méthodes antérieures</label><Input value={pf.methodeAnterieure} onChange={e=>setPf({...pf, methodeAnterieure: e.target.value})} className="bg-white"/></div>
-                               <div><label className="text-xs font-semibold text-slate-500 block mb-1">Méthode Choisie</label>
-                                  <select className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={pf.methodeChoisie} onChange={e=>setPf({...pf, methodeChoisie: e.target.value})}>
+                               <div><label htmlFor="f-gynecopage-854" className="text-xs font-semibold text-slate-500 block mb-1">Désir d'enfant / Objectif</label><Input value={pf.desirDEnfant} onChange={e=>setPf({...pf, desirDEnfant: e.target.value})} className="bg-white"/></div>
+                               <div><label htmlFor="f-gynecopage-855" className="text-xs font-semibold text-slate-500 block mb-1">Méthodes antérieures</label><Input id="f-gynecopage-854" value={pf.methodeAnterieure} onChange={e=>setPf({...pf, methodeAnterieure: e.target.value})} className="bg-white"/></div>
+                               <div><label htmlFor="f-gynecopage-856" className="text-xs font-semibold text-slate-500 block mb-1">Méthode Choisie</label>
+                                  <select id="f-gynecopage-855" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={pf.methodeChoisie} onChange={e=>setPf({...pf, methodeChoisie: e.target.value})}>
                                     <option></option><option>Pilule orale combinée</option><option>Micropilule progestative</option><option>Injectable (DMPA)</option><option>Implant</option><option>DIU Cuivre</option><option>DIU Hormonal</option><option>Préservatif</option>
                                   </select>
                                </div>
@@ -866,12 +866,12 @@ export default function GynecoPage() {
                             <div className="bg-orange-50/50 p-6 rounded-xl border border-orange-100 space-y-4">
                                <h3 className="text-md font-semibold mb-4 flex items-center text-orange-800"><User className="w-5 h-5 mr-2"/>Suivi Post-Partum</h3>
                                <div className="grid grid-cols-2 gap-3">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Involution Utérine</label><Input value={postpartum.involution} onChange={e=>setPostpartum({...postpartum, involution: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Lochies</label><Input value={postpartum.lochies} onChange={e=>setPostpartum({...postpartum, lochies: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-868" className="text-xs font-semibold text-slate-500 block mb-1">Involution Utérine</label><Input value={postpartum.involution} onChange={e=>setPostpartum({...postpartum, involution: e.target.value})} className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-869" className="text-xs font-semibold text-slate-500 block mb-1">Lochies</label><Input id="f-gynecopage-868" value={postpartum.lochies} onChange={e=>setPostpartum({...postpartum, lochies: e.target.value})} className="bg-white"/></div>
                                </div>
                                <div className="grid grid-cols-2 gap-3">
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Cicatrice / Périnée</label><Input value={postpartum.cicatrice} onChange={e=>setPostpartum({...postpartum, cicatrice: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Allaitement</label><Input value={postpartum.allaitement} onChange={e=>setPostpartum({...postpartum, allaitement: e.target.value})} placeholder="Exclusif / Mixte..." className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-872" className="text-xs font-semibold text-slate-500 block mb-1">Cicatrice / Périnée</label><Input id="f-gynecopage-869" value={postpartum.cicatrice} onChange={e=>setPostpartum({...postpartum, cicatrice: e.target.value})} className="bg-white"/></div>
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Allaitement</label><Input id="f-gynecopage-872" value={postpartum.allaitement} onChange={e=>setPostpartum({...postpartum, allaitement: e.target.value})} placeholder="Exclusif / Mixte..." className="bg-white"/></div>
                                </div>
                             </div>
                           )}
@@ -993,8 +993,8 @@ export default function GynecoPage() {
                         )}
                         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
                           <div className="flex items-center space-x-3 w-full md:w-auto">
-                            <label className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Sortie :</label>
-                            <select
+                            <label htmlFor="f-gynecopage-995" className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Sortie :</label>
+                            <select id="f-gynecopage-995"
                               className="w-full md:w-64 h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-500 disabled:bg-slate-100 disabled:text-slate-400"
                               value={transferTarget}
                               onChange={(e) => setTransferTarget(e.target.value)}

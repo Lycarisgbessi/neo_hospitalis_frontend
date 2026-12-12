@@ -254,9 +254,9 @@ export default function AuthPage() {
             >
               {/* Nom */}
               <div>
-                <label className="text-micro block mb-1.5">Nom complet</label>
+                <label htmlFor="f-authpage-256" className="text-micro block mb-1.5">Nom complet</label>
                 <div className="relative">
-                  <Input
+                  <Input id="f-authpage-256"
                     value={name}
                     onChange={e => { setName(e.target.value); setError(''); }}
                     placeholder="Dr Jane Doe"
@@ -301,8 +301,8 @@ export default function AuthPage() {
                   <AnimatePresence>
                     {needsService && (
                       <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                        <label className="text-micro block mb-1.5">Service d'affectation (polyclinique)</label>
-                        <select
+                        <label htmlFor="f-authpage-303" className="text-micro block mb-1.5">Service d'affectation (polyclinique)</label>
+                        <select id="f-authpage-303"
                           className="w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm shadow-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25"
                           value={service}
                           onChange={e => setService(e.target.value)}
@@ -318,9 +318,9 @@ export default function AuthPage() {
 
               {/* Mot de passe */}
               <div>
-                <label className="text-micro block mb-1.5">Mot de passe</label>
+                <label htmlFor="f-authpage-320" className="text-micro block mb-1.5">Mot de passe</label>
                 <div className="relative">
-                  <Input
+                  <Input id="f-authpage-320"
                     type={showPwd ? 'text' : 'password'}
                     value={password}
                     onChange={e => { setPassword(e.target.value); setError(''); }}

@@ -35,7 +35,7 @@ body {
 .text-hero { font-size: clamp(2.5rem,5vw,4rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.05; }
 .text-title { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
 .text-section { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #78716C; }
-.text-micro { font-size: 0.6875rem; letter-spacing: 0.07em; text-transform: uppercase; font-weight: 600; color: #A8A29E; }
+.text-micro { font-size: 0.6875rem; letter-spacing: 0.07em; text-transform: uppercase; font-weight: 600; color: #78716C; }
 
 /* ── Ombres ── */
 .shadow-xs { box-shadow: 0 1px 2px rgb(28 25 23 / 0.04); }

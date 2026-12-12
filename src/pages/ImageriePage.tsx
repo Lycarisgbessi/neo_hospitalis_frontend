@@ -277,12 +277,12 @@ export default function ImageriePage() {
           
           <div className="space-y-4">
              <div>
-                <label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Titre de l'Examen</label>
-                <Input value={reportTitle} onChange={e => setReportTitle(e.target.value)} placeholder="Ex: Échographie Abdomino-Pelvienne" className="font-semibold text-slate-900 border-slate-300" />
+                <label htmlFor="f-imageriepage-279" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Titre de l'Examen</label>
+                <Input id="f-imageriepage-279" value={reportTitle} onChange={e => setReportTitle(e.target.value)} placeholder="Ex: Échographie Abdomino-Pelvienne" className="font-semibold text-slate-900 border-slate-300" />
              </div>
              <div>
-                <label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Technique / Protocole</label>
-                <textarea 
+                <label htmlFor="f-imageriepage-283" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Technique / Protocole</label>
+                <textarea id="f-imageriepage-283" 
                   value={reportProtocol}
                   onChange={(e) => setReportProtocol(e.target.value)}
                   className="w-full min-h-[60px] border border-slate-300 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500" 
@@ -290,8 +290,8 @@ export default function ImageriePage() {
                 ></textarea>
              </div>
              <div>
-                <label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Résultats / Description</label>
-                <textarea 
+                <label htmlFor="f-imageriepage-292" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Résultats / Description</label>
+                <textarea id="f-imageriepage-292" 
                   value={reportFindings}
                   onChange={(e) => setReportFindings(e.target.value)}
                   className="w-full min-h-[150px] border border-slate-300 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500" 
@@ -299,8 +299,8 @@ export default function ImageriePage() {
                 ></textarea>
              </div>
              <div>
-                <label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Conclusion <span className="text-red-500">*</span></label>
-                <textarea 
+                <label htmlFor="f-imageriepage-301" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Conclusion <span className="text-red-500">*</span></label>
+                <textarea id="f-imageriepage-301" 
                   value={reportConclusion}
                   onChange={(e) => setReportConclusion(e.target.value)}
                   className="w-full min-h-[80px] border border-slate-300 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500 font-bold" 
@@ -337,15 +337,15 @@ export default function ImageriePage() {
         <div className="py-4 space-y-4">
           <p className="text-sm text-slate-600">Demande d'achat de gel, films reprographes, seringues...</p>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Articles demandés</label>
-            <textarea 
+            <label htmlFor="f-imageriepage-339" className="text-sm font-semibold mb-1 block">Articles demandés</label>
+            <textarea id="f-imageriepage-339" 
               value={poItems} onChange={e => setPoItems(e.target.value)}
               className="w-full min-h-[100px] border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500" 
               placeholder="Ex: Cartons de reprographe, Gel échographique..."></textarea>
           </div>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Montant prévisionnel (GNF)</label>
-            <Input type="number" value={poAmount} onChange={e => setPoAmount(e.target.value)} placeholder="Ex: 500000" />
+            <label htmlFor="f-imageriepage-346" className="text-sm font-semibold mb-1 block">Montant prévisionnel (GNF)</label>
+            <Input id="f-imageriepage-346" type="number" value={poAmount} onChange={e => setPoAmount(e.target.value)} placeholder="Ex: 500000" />
           </div>
         </div>
         <DialogFooter>
@@ -364,19 +364,19 @@ export default function ImageriePage() {
         <div className="py-4 space-y-4">
           <p className="text-sm text-slate-600">Soumettez un devis pour la réparation d'un appareil (Sonde écho, capteur RX...).</p>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Équipement concerné</label>
-            <Input value={quoteEquip} onChange={e => setQuoteEquip(e.target.value)} placeholder="Ex: Sonde linéaire échographe..." />
+            <label htmlFor="f-imageriepage-366" className="text-sm font-semibold mb-1 block">Équipement concerné</label>
+            <Input id="f-imageriepage-366" value={quoteEquip} onChange={e => setQuoteEquip(e.target.value)} placeholder="Ex: Sonde linéaire échographe..." />
           </div>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Description de la panne / maintenance</label>
-            <textarea 
+            <label htmlFor="f-imageriepage-370" className="text-sm font-semibold mb-1 block">Description de la panne / maintenance</label>
+            <textarea id="f-imageriepage-370" 
               value={quoteIssue} onChange={e => setQuoteIssue(e.target.value)}
               className="w-full border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-cyan-500" 
               placeholder="Ex: Faux contact sur le connecteur principal..."></textarea>
           </div>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Montant estimé (GNF)</label>
-            <Input type="number" value={quoteAmount} onChange={e => setQuoteAmount(e.target.value)} placeholder="Ex: 2500000" />
+            <label htmlFor="f-imageriepage-377" className="text-sm font-semibold mb-1 block">Montant estimé (GNF)</label>
+            <Input id="f-imageriepage-377" type="number" value={quoteAmount} onChange={e => setQuoteAmount(e.target.value)} placeholder="Ex: 2500000" />
           </div>
         </div>
         <DialogFooter>

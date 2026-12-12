@@ -348,8 +348,8 @@ export default function LabPage() {
           </div>
 
           <div>
-             <label className="text-sm font-semibold mb-2 block text-slate-700">Conclusion / Remarques Biologiste</label>
-             <textarea 
+             <label htmlFor="f-labpage-350" className="text-sm font-semibold mb-2 block text-slate-700">Conclusion / Remarques Biologiste</label>
+             <textarea id="f-labpage-350" 
                value={labGeneralNotes}
                onChange={(e) => setLabGeneralNotes(e.target.value)}
                className="w-full min-h-[100px] border border-slate-300 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500" 
@@ -373,15 +373,15 @@ export default function LabPage() {
         <div className="py-4 space-y-4">
           <p className="text-sm text-slate-600">Listez les réactifs ou consommables nécessaires au laboratoire.</p>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Articles demandés</label>
-            <textarea 
+            <label htmlFor="f-labpage-375" className="text-sm font-semibold mb-1 block">Articles demandés</label>
+            <textarea id="f-labpage-375" 
               value={poItems} onChange={e => setPoItems(e.target.value)}
               className="w-full min-h-[100px] border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500" 
               placeholder="Ex: Kits Glucose, Tubes EDTA..."></textarea>
           </div>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Montant prévisionnel (GNF)</label>
-            <Input type="number" value={poAmount} onChange={e => setPoAmount(e.target.value)} placeholder="Ex: 1500000" />
+            <label htmlFor="f-labpage-382" className="text-sm font-semibold mb-1 block">Montant prévisionnel (GNF)</label>
+            <Input id="f-labpage-382" type="number" value={poAmount} onChange={e => setPoAmount(e.target.value)} placeholder="Ex: 1500000" />
           </div>
         </div>
         <DialogFooter>
@@ -400,19 +400,19 @@ export default function LabPage() {
         <div className="py-4 space-y-4">
           <p className="text-sm text-slate-600">Soumettez un devis pour la réparation ou maintenance d'un équipement du laboratoire.</p>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Équipement concerné</label>
-            <Input value={quoteEquip} onChange={e => setQuoteEquip(e.target.value)} placeholder="Ex: Automate d'hématologie Sysmex..." />
+            <label htmlFor="f-labpage-402" className="text-sm font-semibold mb-1 block">Équipement concerné</label>
+            <Input id="f-labpage-402" value={quoteEquip} onChange={e => setQuoteEquip(e.target.value)} placeholder="Ex: Automate d'hématologie Sysmex..." />
           </div>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Description de la panne / maintenance</label>
-            <textarea 
+            <label htmlFor="f-labpage-406" className="text-sm font-semibold mb-1 block">Description de la panne / maintenance</label>
+            <textarea id="f-labpage-406" 
               value={quoteIssue} onChange={e => setQuoteIssue(e.target.value)}
               className="w-full border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500" 
               placeholder="Ex: Erreur de calibration capteur optique..."></textarea>
           </div>
           <div>
-            <label className="text-sm font-semibold mb-1 block">Montant estimé (GNF)</label>
-            <Input type="number" value={quoteAmount} onChange={e => setQuoteAmount(e.target.value)} placeholder="Ex: 500000" />
+            <label htmlFor="f-labpage-413" className="text-sm font-semibold mb-1 block">Montant estimé (GNF)</label>
+            <Input id="f-labpage-413" type="number" value={quoteAmount} onChange={e => setQuoteAmount(e.target.value)} placeholder="Ex: 500000" />
           </div>
         </div>
         <DialogFooter>

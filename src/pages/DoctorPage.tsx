@@ -598,36 +598,36 @@ export default function DoctorPage() {
                         <h3 className="text-lg font-semibold mb-4 flex items-center text-slate-800"><HeartPulse className="w-5 h-5 mr-2 text-red-500"/> Constantes Vitales</h3>
                         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-4 gap-4">
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Température (°C)</label>
-                            <Input value={vitals.temperature} onChange={e => setVitals({...vitals, temperature: e.target.value})} placeholder="ex: 37.5" />
+                            <label htmlFor="f-doctorpage-600" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Température (°C)</label>
+                            <Input id="f-doctorpage-600" value={vitals.temperature} onChange={e => setVitals({...vitals, temperature: e.target.value})} placeholder="ex: 37.5" />
                           </div>
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Tension (TA)</label>
-                            <Input value={vitals.bloodPressure} onChange={e => setVitals({...vitals, bloodPressure: e.target.value})} placeholder="ex: 12/8" />
+                            <label htmlFor="f-doctorpage-604" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Tension (TA)</label>
+                            <Input id="f-doctorpage-604" value={vitals.bloodPressure} onChange={e => setVitals({...vitals, bloodPressure: e.target.value})} placeholder="ex: 12/8" />
                           </div>
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Pouls (bpm)</label>
-                            <Input value={vitals.heartRate} onChange={e => setVitals({...vitals, heartRate: e.target.value})} placeholder="ex: 80" />
+                            <label htmlFor="f-doctorpage-608" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Pouls (bpm)</label>
+                            <Input id="f-doctorpage-608" value={vitals.heartRate} onChange={e => setVitals({...vitals, heartRate: e.target.value})} placeholder="ex: 80" />
                           </div>
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Fréq. Resp. (c/m)</label>
-                            <Input value={vitals.respiratoryRate} onChange={e => setVitals({...vitals, respiratoryRate: e.target.value})} placeholder="ex: 16" />
+                            <label htmlFor="f-doctorpage-612" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Fréq. Resp. (c/m)</label>
+                            <Input id="f-doctorpage-612" value={vitals.respiratoryRate} onChange={e => setVitals({...vitals, respiratoryRate: e.target.value})} placeholder="ex: 16" />
                           </div>
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Sat. O2 (%)</label>
-                            <Input value={vitals.o2Saturation} onChange={e => setVitals({...vitals, o2Saturation: e.target.value})} placeholder="ex: 98" />
+                            <label htmlFor="f-doctorpage-616" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Sat. O2 (%)</label>
+                            <Input id="f-doctorpage-616" value={vitals.o2Saturation} onChange={e => setVitals({...vitals, o2Saturation: e.target.value})} placeholder="ex: 98" />
                           </div>
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Poids (kg)</label>
-                            <Input value={vitals.weight} onChange={e => setVitals({...vitals, weight: e.target.value})} placeholder="ex: 75" />
+                            <label htmlFor="f-doctorpage-620" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Poids (kg)</label>
+                            <Input id="f-doctorpage-620" value={vitals.weight} onChange={e => setVitals({...vitals, weight: e.target.value})} placeholder="ex: 75" />
                           </div>
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Taille (cm)</label>
-                            <Input value={vitals.height} onChange={e => setVitals({...vitals, height: e.target.value})} placeholder="ex: 175" />
+                            <label htmlFor="f-doctorpage-624" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Taille (cm)</label>
+                            <Input id="f-doctorpage-624" value={vitals.height} onChange={e => setVitals({...vitals, height: e.target.value})} placeholder="ex: 175" />
                           </div>
                           <div>
-                            <label className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">IMC</label>
-                            <Input value={vitals.bmi} onChange={e => setVitals({...vitals, bmi: e.target.value})} placeholder="ex: 24.5" />
+                            <label htmlFor="f-doctorpage-628" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">IMC</label>
+                            <Input id="f-doctorpage-628" value={vitals.bmi} onChange={e => setVitals({...vitals, bmi: e.target.value})} placeholder="ex: 24.5" />
                           </div>
                         </div>
                       </div>
@@ -803,8 +803,8 @@ export default function DoctorPage() {
                       <div className="pt-6 mt-6 border-t border-slate-100 space-y-4">
                         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
                           <div className="flex items-center space-x-3 w-full md:w-auto">
-                            <label className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Transfert :</label>
-                            <select
+                            <label htmlFor="f-doctorpage-805" className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Transfert :</label>
+                            <select id="f-doctorpage-805"
                               className="w-full md:w-64 h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
                               value={transferTarget}
                               onChange={(e) => setTransferTarget(e.target.value)}

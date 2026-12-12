@@ -45,9 +45,11 @@ export function getProviderLabel(): string {
 }
 
 /**
- * Fix B1 : fetch avec timeout via AbortController — une requête IA suspendue
- * ne bloque plus indéfiniment. Timeout par défaut : 30 s (60 s pour l'audio,
- * payload plus lourd).
+ * Fix B1 : fetch avec timeout — une requête IA suspendue ne bloque plus
+ * indéfiniment. Timeout par défaut : 30 s (60 s pour l'audio, payload plus
+ * lourd). Implémentation via Promise.race : le timeout rejette la promesse
+ * sans interrompre le fetch sous-jacent (compatible CDP Fetch interception
+ * pour les tests E2E mockés).
  */
 class AiTimeoutError extends Error {
   constructor(ms: number) {
@@ -57,19 +59,10 @@ class AiTimeoutError extends Error {
 }
 
 async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number): Promise<Response> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } catch (err) {
-    // fetch lance AbortError quand le signal aborte — on le traduit en erreur métier claire
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new AiTimeoutError(timeoutMs);
-    }
-    throw err;
-  } finally {
-    window.clearTimeout(timer);
-  }
+  const timeout = new Promise<never>((_, reject) =>
+    window.setTimeout(() => reject(new AiTimeoutError(timeoutMs)), timeoutMs)
+  );
+  return Promise.race([fetch(url, options), timeout]);
 }
 
 

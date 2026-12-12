@@ -213,16 +213,16 @@ export default function SettingsPage() {
         <CardContent className="p-6">
           <div className="grid sm:grid-cols-3 gap-4">
             <div>
-              <label className="text-micro block mb-1.5">Nom</label>
-              <Input value={profileDraft.name} onChange={e => setProfileDraft({ ...profileDraft, name: e.target.value })} className="h-10" />
+              <label htmlFor="f-settingspage-215" className="text-micro block mb-1.5">Nom</label>
+              <Input id="f-settingspage-215" value={profileDraft.name} onChange={e => setProfileDraft({ ...profileDraft, name: e.target.value })} className="h-10" />
             </div>
             <div>
-              <label className="text-micro block mb-1.5">Ville</label>
-              <Input value={profileDraft.city} onChange={e => setProfileDraft({ ...profileDraft, city: e.target.value })} className="h-10" />
+              <label htmlFor="f-settingspage-219" className="text-micro block mb-1.5">Ville</label>
+              <Input id="f-settingspage-219" value={profileDraft.city} onChange={e => setProfileDraft({ ...profileDraft, city: e.target.value })} className="h-10" />
             </div>
             <div>
-              <label className="text-micro block mb-1.5">Téléphone</label>
-              <Input value={profileDraft.phone} onChange={e => setProfileDraft({ ...profileDraft, phone: e.target.value })} className="h-10" />
+              <label htmlFor="f-settingspage-223" className="text-micro block mb-1.5">Téléphone</label>
+              <Input id="f-settingspage-223" value={profileDraft.phone} onChange={e => setProfileDraft({ ...profileDraft, phone: e.target.value })} className="h-10" />
             </div>
           </div>
           <div className="flex justify-end mt-4">
@@ -392,12 +392,12 @@ export default function SettingsPage() {
         </DialogHeader>
         <div className="py-4 space-y-4">
           <div>
-            <label className="text-micro block mb-1.5">Nom complet *</label>
-            <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Ex : Dr Fatoumata Barry" />
+            <label htmlFor="f-settingspage-394" className="text-micro block mb-1.5">Nom complet *</label>
+            <Input id="f-settingspage-394" value={newName} onChange={e => setNewName(e.target.value)} placeholder="Ex : Dr Fatoumata Barry" />
           </div>
           <div>
-            <label className="text-micro block mb-1.5">Rôle *</label>
-            <select
+            <label htmlFor="f-settingspage-398" className="text-micro block mb-1.5">Rôle *</label>
+            <select id="f-settingspage-398"
               className="w-full h-10 rounded-xl border border-stone-200 bg-white px-3 text-sm"
               value={newRole}
               onChange={e => setNewRole(e.target.value as UserRole | '')}
@@ -408,8 +408,8 @@ export default function SettingsPage() {
           </div>
           {newRole === 'medecin' && architectureMode === 'polyclinic' && (
             <div>
-              <label className="text-micro block mb-1.5">Service d'affectation</label>
-              <select
+              <label htmlFor="f-settingspage-410" className="text-micro block mb-1.5">Service d'affectation</label>
+              <select id="f-settingspage-410"
                 className="w-full h-10 rounded-xl border border-stone-200 bg-white px-3 text-sm"
                 value={newService}
                 onChange={e => setNewService(e.target.value)}
@@ -423,8 +423,8 @@ export default function SettingsPage() {
             </div>
           )}
           <div>
-            <label className="text-micro block mb-1.5">Mot de passe *</label>
-            <Input type="password" value={newPwd} onChange={e => setNewPwd(e.target.value)} placeholder="4 caractères minimum" />
+            <label htmlFor="f-settingspage-425" className="text-micro block mb-1.5">Mot de passe *</label>
+            <Input id="f-settingspage-425" type="password" value={newPwd} onChange={e => setNewPwd(e.target.value)} placeholder="4 caractères minimum" />
           </div>
           {accountError && (
             <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-3">{accountError}</p>
