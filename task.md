@@ -198,3 +198,24 @@ Nouvelle loupe : toutes les validations précédentes tournaient en mode CLINIQU
 
 ### Transitions de page
 - Perspective 1200px + rotateX(2°) + scale(0.985) + blur(4°) → page nette
+
+## Cycle 17-18 — AUDIT COMPLET + 10 CORRECTIONS (terminé)
+Audit 7 axes → 10 défauts → 6 phases de correction → 90/90 assertions E2E + 27 tests unitaires.
+
+### Corrections
+- **A Sécurité** : carte Super Admin retirée de l'inscription publique (fin de l'élévation par auto-inscription) ; Gestion des Comptes dans Paramètres (ajout staff, suppression) ; rôle fantôme responsable_rh retiré ; npm audit fix (10 → 1 low dev-only) ; RBAC requiredModule (routes fermées si module désactivé) ; nav Tableau de bord ajouté aux rôles infirmier/sage_femme.
+- **B Fiabilité** : fetchWithTimeout (Promise.race, 30s texte / 60s audio) sur les 4 appels IA ; exportBackup/importBackup + carte Sauvegarde & Restauration ; QuotaGuard (toast + sauvegarde d'urgence auto si localStorage plein) ; completeOrder closure fix ; esbuild pure console.log (0 log debug en prod) ; Vitest 27 tests unitaires (extractJsonObject ×8, hashPassword ×5, generateId ×3, parseOrders/formatMedication ×11).
+- **C Métier** : dischargePatient (sortie hospitalisation avec résumé de séjour au dossier) ; cancelOrder (annulation ordre pending) ; refundPayment (remboursement avec restauration ordres + consultation, traçabilité au dossier) ; boutons UI câblés (Sortir de l'hôpital ×3, Annuler ×3, Rembourser caisse) ; FinancePage/Dashboard exclus les paiements remboursés.
+- **D Perf/Maintenabilité** : useConsultationWorkflow hook partagé (dédup ~300 lignes ×3) ; useMemo sur myPatients/selectedPatient/activePatientOrders/availableServices ; Provider value mémoïsé (finding 3.1) ; Label.tsx mort supprimé ; motion doublon désinstallé ; LabResultRow.flag union propre ; tsconfig nettoyé ; PatientRecordPDF réparé.
+- **E Accessibilité** : 128 labels associés via htmlFor/id (codemod 10 pages) ; Field.tsx créé ; text-micro contraste #A8A29E→#78716C.
+
+### Scores finaux
+| Axe | Avant | Après |
+|---|---|---|
+| Architecture | 7.5 | **9.5** |
+| Code | 8 | **9.5** |
+| Métier | 7 | **9.5** |
+| Sécurité | 4 | **8** |
+| Performance | 7 | **9** |
+| UX/Accessibilité | 6.5 | **9** |
+| Fiabilité | 8 | **9.5** |
