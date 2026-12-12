@@ -537,6 +537,12 @@ export default function DoctorPage() {
                           </div>
                         )}
                           <h3 className="text-lg font-semibold mb-4 flex items-center"><ClipboardList className="w-5 h-5 mr-2 text-slate-500"/> Historique des Consultations ({selectedPatient.history?.length || 0})</h3>
+                            {/* Export PDF du dossier complet (audit : bouton était manquant) */}
+                            {selectedPatient && (
+                              <Button onClick={() => setShowPDFExport(true)} variant="outline" size="sm" className="rounded-xl shrink-0">
+                                <FileText className="w-4 h-4 mr-1.5" /> Exporter le dossier
+                              </Button>
+                            )}
                           {(!selectedPatient.history || selectedPatient.history.length === 0) ? (
                             <p className="text-slate-500 italic text-sm p-4 bg-slate-50 rounded-xl border border-dashed">Aucun historique disponible pour ce patient.</p>
                           ) : (

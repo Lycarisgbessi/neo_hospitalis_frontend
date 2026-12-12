@@ -15,6 +15,12 @@ Logiciel de gestion hospitalière modulaire pour cliniques et polycliniques (pro
 
 ## Configuration IA (requis pour la dictée et l'assistant vocal)
 
+**Groq (recommandé — gratuit)** : transcription audio Whisper large-v3-turbo.
+1. Créez une clé sur https://console.groq.com (sans carte bancaire, 14 400 req/jour)
+2. Renseignez `VITE_GROQ_API_KEY` dans .env
+
+**OpenRouter (requis pour l'analyse)** : structuration du texte en champs médicaux.
+
 L'application utilise **GLM via OpenRouter** (fournisseur principal) avec **Gemini** en secours :
 
 1. Créez une clé sur https://openrouter.ai/keys

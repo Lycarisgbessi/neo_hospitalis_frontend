@@ -629,6 +629,12 @@ export default function PediatriePage() {
                     
                     <div className="flex justify-between items-center">
                       <h3 className="text-lg font-semibold flex items-center"><History className="w-5 h-5 mr-2 text-slate-500"/> Historique Pédiatrique</h3>
+                        {/* Export PDF du dossier complet (audit : bouton était manquant) */}
+                        {selectedPatient && (
+                          <Button onClick={() => setShowPDFExport(true)} variant="outline" size="sm" className="rounded-xl shrink-0">
+                            <FileText className="w-4 h-4 mr-1.5" /> Exporter le dossier
+                          </Button>
+                        )}
                       {selectedPatient.status === 'treated' && !isNewConsultationEnabled && (
                         <Button onClick={startNewConsultation} size="sm" className="bg-sky-600 hover:bg-sky-700">
                           <Stethoscope className="w-4 h-4 mr-2" />
