@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useApp, ModuleType, ServiceBudgets, HospitalProfile, UserRole, generateId, hashPassword } from '../context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
-import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload } from 'lucide-react';
+import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Input } from '../components/ui/Input';
@@ -23,7 +23,7 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
@@ -37,6 +37,10 @@ export default function SettingsPage() {
   const [newPwd, setNewPwd] = useState('');
   const [accountError, setAccountError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  // Fix #15 : fusion des dossiers patients en doublon
+  const [mergeKeep, setMergeKeep] = useState('');
+  const [mergeDup, setMergeDup] = useState('');
+  const [showMergeConfirm, setShowMergeConfirm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ── Sauvegarde (fix B2) ──
@@ -321,6 +325,42 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Fix #15 : fusion des dossiers patients en doublon */}
+      <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+        <CardHeader className="bg-slate-50/50 border-b border-slate-100">
+          <CardTitle className="text-lg flex items-center">
+            <GitMerge className="w-5 h-5 mr-2 text-orange-600" />
+            Fusion de dossiers patients (doublons)
+          </CardTitle>
+          <CardDescription>
+            Deux dossiers pour le même patient ? Rattachez consultations, ordres, paiements et contacts du doublon vers le dossier conservé — le doublon est supprimé et l'opération est tracée au dossier.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div>
+            <label htmlFor="merge-keep" className="text-xs font-semibold text-slate-500 block mb-1">Dossier conservé</label>
+            <select id="merge-keep" value={mergeKeep} onChange={e => setMergeKeep(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+              <option value="">Sélectionner…</option>
+              {patients.map(p => <option key={p.id} value={p.id}>{p.name} — {p.age} ans ({p.id})</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="merge-dup" className="text-xs font-semibold text-slate-500 block mb-1">Doublon à fusionner (sera supprimé)</label>
+            <select id="merge-dup" value={mergeDup} onChange={e => setMergeDup(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+              <option value="">Sélectionner…</option>
+              {patients.filter(p => p.id !== mergeKeep).map(p => <option key={p.id} value={p.id}>{p.name} — {p.age} ans ({p.id})</option>)}
+            </select>
+          </div>
+          <Button
+            disabled={!mergeKeep || !mergeDup || mergeKeep === mergeDup}
+            onClick={() => setShowMergeConfirm(true)}
+            className="rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-40"
+          >
+            <GitMerge className="w-4 h-4 mr-2" /> Fusionner
+          </Button>
+        </CardContent>
+      </Card>
+
       <Card className="border-0 shadow-sm ring-1 ring-slate-200">
         <CardHeader className="bg-slate-50/50 border-b border-slate-100">
           <CardTitle className="text-lg flex items-center">
@@ -383,6 +423,34 @@ export default function SettingsPage() {
           <Button variant="outline" onClick={() => setShowResetConfirm(false)}>Annuler</Button>
           <Button variant="destructive" onClick={resetAllData}>
             Oui, tout effacer
+          </Button>
+        </DialogFooter>
+      </Dialog>
+      <Dialog open={showMergeConfirm} onOpenChange={setShowMergeConfirm}>
+        <DialogHeader>
+          <DialogTitle>Confirmer la fusion des dossiers ?</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-3">
+          <p className="text-sm text-slate-600">
+            Le dossier de <strong>{patients.find(p => p.id === mergeDup)?.name}</strong> ({mergeDup}) sera fusionné
+            dans <strong>{patients.find(p => p.id === mergeKeep)?.name}</strong> ({mergeKeep}) :
+            consultations, ordres, paiements, historique et contacts seront rattachés au dossier conservé.
+          </p>
+          <p className="text-sm font-medium text-red-700">Le dossier doublon sera supprimé — action irréversible.</p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setShowMergeConfirm(false)}>Annuler</Button>
+          <Button
+            className="bg-orange-600 hover:bg-orange-700"
+            onClick={() => {
+              mergePatients(mergeKeep, mergeDup);
+              setShowMergeConfirm(false);
+              setMergeKeep('');
+              setMergeDup('');
+              toast.success('Dossiers fusionnés — le parcours complet est rattaché au dossier conservé.');
+            }}
+          >
+            <GitMerge className="w-4 h-4 mr-2" /> Fusionner définitivement
           </Button>
         </DialogFooter>
       </Dialog>

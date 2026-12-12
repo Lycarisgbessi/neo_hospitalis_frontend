@@ -4,7 +4,7 @@ import { Input } from './ui/Input';
 import { Textarea } from './ui/Textarea';
 import { Badge } from './ui/Badge';
 import { Plus, Trash2, Printer, Check, X, FileText, Pill, TestTube, Syringe, HeartPulse, Activity, AlertTriangle } from 'lucide-react';
-import { useApp, ALLERGY_CROSS_REACTIONS } from '../context/AppContext';
+import { useApp, ALLERGY_CROSS_REACTIONS, DRUG_CATALOG } from '../context/AppContext';
 
 interface PrescriptionBuilderProps {
   type: 'pharmacy' | 'lab' | 'imagerie' | 'nursing' | null;
@@ -15,11 +15,23 @@ interface PrescriptionBuilderProps {
   patientGender: string;
 }
 
-interface Medication { name: string; dosage: string; form: string; frequency: string; duration: string; instructions: string; }
+interface Medication { name: string; dosage: string; form: string; frequency: string; duration: string; quantity: string; instructions: string; }
+
+const EMPTY_MED: Medication = { name: '', dosage: '', form: '', frequency: '', duration: '', quantity: '1', instructions: '' };
+
+/** Trouve le prix catalogue d'un médicament saisi (correspondance insensible à la casse, partielle). */
+export const findCatalogDrug = (name: string): { price: number; unit: string; catalogName: string } | null => {
+  const q = name.trim().toLowerCase();
+  if (!q) return null;
+  const exact = Object.entries(DRUG_CATALOG).find(([k]) => k.toLowerCase() === q);
+  if (exact) return { price: exact[1].price, unit: exact[1].unit, catalogName: exact[0] };
+  const partial = Object.entries(DRUG_CATALOG).find(([k]) => k.toLowerCase().includes(q) || q.includes(k.toLowerCase().split(' ')[0]));
+  return partial ? { price: partial[1].price, unit: partial[1].unit, catalogName: partial[0] } : null;
+};
 
 export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, patientAge, patientGender }: PrescriptionBuilderProps) {
   const { currentUser, hospitalProfile, patients, consultations } = useApp();
-  const [medications, setMedications] = useState<Medication[]>([{ name: '', dosage: '', form: '', frequency: '', duration: '', instructions: '' }]);
+  const [medications, setMedications] = useState<Medication[]>([{ ...EMPTY_MED }]);
   const [labTests, setLabTests] = useState<string[]>([]);
   const [otherLabTests, setOtherLabTests] = useState('');
   const [imagerieType, setImagerieType] = useState('');
@@ -60,17 +72,29 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
 
   const today = new Date().toLocaleDateString('fr-FR');
 
-  const addMedication = () => setMedications([...medications, { name: '', dosage: '', form: '', frequency: '', duration: '', instructions: '' }]);
+  const addMedication = () => setMedications([...medications, { ...EMPTY_MED }]);
   const updateMedication = (index: number, field: keyof Medication, value: string) => {
     const newMeds = [...medications]; newMeds[index][field] = value; setMedications(newMeds);
   };
   const removeMedication = (index: number) => {
     const newMeds = medications.filter((_, i) => i !== index);
-    setMedications(newMeds.length ? newMeds : [{ name: '', dosage: '', form: '', frequency: '', duration: '', instructions: '' }]);
+    setMedications(newMeds.length ? newMeds : [{ ...EMPTY_MED }]);
   };
 
+  // Fix #7 : prix par ligne depuis le catalogue pharmacie + estimation automatique du tarif
+  const medicationPrices = useMemo(() => medications.map(m => {
+    const drug = findCatalogDrug(m.name);
+    const qty = Math.max(1, parseInt(m.quantity) || 1);
+    return drug ? { drug, qty, lineTotal: drug.price * qty } : null;
+  }), [medications]);
+
+  const estimatedFee = useMemo(
+    () => medicationPrices.reduce((sum, p) => sum + (p?.lineTotal ?? 0), 0),
+    [medicationPrices]
+  );
+
   const generateDetails = () => {
-    if (type === 'pharmacy') return medications.map(m => `${m.name} ${m.dosage} ${m.form} - ${m.frequency} pdt ${m.duration} (${m.instructions})`).join('\n');
+    if (type === 'pharmacy') return medications.map(m => `${m.name} ${m.dosage} ${m.form} - ${m.frequency} pdt ${m.duration} - Qté: ${parseInt(m.quantity) || 1} (${m.instructions})`).join('\n');
     if (type === 'lab') {
       const tests = [...labTests]; if (otherLabTests) tests.push(`Autre: ${otherLabTests}`);
       return `Analyses demandées :\n` + tests.map(t => `- ${t}`).join('\n');
@@ -81,7 +105,8 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
   };
 
   const handleSubmit = () => {
-    onSubmit(generateDetails(), parseInt(fee) || 0);
+    // Fix #7 : si le médecin n'a pas saisi de tarif, appliquer l'estimation catalogue
+    onSubmit(generateDetails(), parseInt(fee) || estimatedFee);
   };
 
   const getTitleInfo = () => {
@@ -99,6 +124,12 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
   return (
     <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm p-2 md:p-6 lg:p-8 flex items-center justify-center animate-in fade-in duration-200">
       <div className="bg-white w-full h-full max-h-full rounded-2xl shadow-2xl flex flex-col md:flex-row overflow-hidden flex-1 max-w-[1600px] animate-in zoom-in-95 duration-300">
+        {/* Fix #7 : autocomplétion depuis le catalogue pharmacie */}
+        <datalist id="drug-catalog-list">
+          {Object.entries(DRUG_CATALOG).map(([name, info]) => (
+            <option key={name} value={name}>{info.category} — {info.price} FG/{info.unit}</option>
+          ))}
+        </datalist>
         
         {/* Editor Section (Left) */}
         <div className="w-full md:w-1/2 lg:w-7/12 border-r border-slate-200 flex flex-col h-full bg-slate-50/50">
@@ -141,7 +172,15 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
                   <div className="grid grid-cols-12 gap-4 mt-2">
                     <div className="col-span-12 md:col-span-5">
                       <label className="text-[11px] font-semibold uppercase text-slate-500 mb-1 block">Médicament (DCI ou Spécialité)</label>
-                      <Input value={med.name} onChange={e => updateMedication(index, 'name', e.target.value)} placeholder="Ex: Paracétamol" className="border-slate-300 focus-visible:ring-emerald-500" />
+                      <Input value={med.name} onChange={e => updateMedication(index, 'name', e.target.value)} placeholder="Ex: Paracétamol" list="drug-catalog-list" className="border-slate-300 focus-visible:ring-emerald-500" />
+                      {medicationPrices[index] && (
+                        <p className="text-xs font-semibold text-emerald-700 mt-1.5 flex items-center">
+                          <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 mr-2 px-1.5 py-0">
+                            {medicationPrices[index]!.lineTotal.toLocaleString('fr-GN')} FG
+                          </Badge>
+                          Catalogue : {medicationPrices[index]!.drug.catalogName} — {medicationPrices[index]!.drug.price} FG/{medicationPrices[index]!.drug.unit}
+                        </p>
+                      )}
                     </div>
                     <div className="col-span-6 md:col-span-3">
                       <label className="text-[11px] font-semibold uppercase text-slate-500 mb-1 block">Dosage</label>
@@ -159,7 +198,11 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
                       <label className="text-[11px] font-semibold uppercase text-slate-500 mb-1 block">Durée</label>
                       <Input value={med.duration} onChange={e => updateMedication(index, 'duration', e.target.value)} placeholder="Ex: 5 jours" className="border-slate-300 focus-visible:ring-emerald-500" />
                     </div>
-                    <div className="col-span-12 md:col-span-5">
+                    <div className="col-span-6 md:col-span-2">
+                      <label className="text-[11px] font-semibold uppercase text-slate-500 mb-1 block">Quantité</label>
+                      <Input type="number" min="1" value={med.quantity} onChange={e => updateMedication(index, 'quantity', e.target.value)} placeholder="1" className="border-slate-300 focus-visible:ring-emerald-500" />
+                    </div>
+                    <div className="col-span-12 md:col-span-3">
                       <label className="text-[11px] font-semibold uppercase text-slate-500 mb-1 block">Observations / Instructions</label>
                       <Input value={med.instructions} onChange={e => updateMedication(index, 'instructions', e.target.value)} placeholder="Ex: Au cours du repas" className="border-slate-300 focus-visible:ring-emerald-500" />
                     </div>
@@ -224,6 +267,11 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
            <div className="flex items-center space-x-3 w-1/3">
              <label className="text-xs font-semibold text-slate-500 uppercase">Tarification Estimée (GNF)</label>
              <Input type="number" value={fee} onChange={e => setFee(e.target.value)} placeholder="Auto..." className="w-32 bg-white" />
+             {type === 'pharmacy' && estimatedFee > 0 && (
+               <span className="text-xs font-bold text-emerald-700 whitespace-nowrap">
+                 ≈ {estimatedFee.toLocaleString('fr-GN')} FG {fee ? '(saisi)' : '(auto)'}
+               </span>
+             )}
            </div>
            <div className="space-x-3">
               <Button variant="outline" onClick={onClose} size="lg">Annuler</Button>
@@ -295,10 +343,17 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
                          </div>
                          <div className="mt-2">
                             <p className="text-slate-800 font-medium text-lg leading-relaxed">{m.frequency} pendant {m.duration}</p>
+                            <p className="text-slate-600 font-sans text-sm">Quantité : {(parseInt(m.quantity) || 1)} {findCatalogDrug(m.name)?.unit || 'unité(s)'}</p>
                             {m.instructions && <p className="text-slate-600 italic mt-1 font-sans text-sm">Notes: {m.instructions}</p>}
                          </div>
                       </div>
                     ))}
+                    {estimatedFee > 0 && (
+                      <div className="pt-4 border-t border-dashed border-slate-300 font-sans text-sm text-slate-700 flex justify-between">
+                        <span className="uppercase tracking-widest text-[10px] font-bold text-slate-500">Total estimé (catalogue)</span>
+                        <span className="font-bold text-slate-900">{estimatedFee.toLocaleString('fr-GN')} FG</span>
+                      </div>
+                    )}
                  </>
                )}
 

@@ -158,7 +158,7 @@ export default function GynecoPage() {
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   // Fix 6/7 : logique partagée mémoïsée (hook dédié — la file gynéco reste locale)
   const workflow = useConsultationWorkflow(selectedPatientId);
-  const { selectedPatient, activePatientOrders, availableServices, createDictatedOrders, cancelOrder } = workflow;
+  const { selectedPatient, activePatientOrders, renewableOrders, availableServices, createDictatedOrders, cancelOrder, renewOrder } = workflow;
 
   // Triage Gyneco Data
   const gynecoTriage = selectedPatient?.gynecoTriage;
@@ -977,6 +977,37 @@ export default function GynecoPage() {
                                        </button>
                                      ) : o.status === 'completed' ? <Badge variant="success">Exécuté ✓</Badge> : <Badge variant="success">Payé</Badge>}
                                    </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Fix #10 : renouvellement des traitements chroniques */}
+                        {renewableOrders.length > 0 && (
+                          <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl space-y-3 mt-4">
+                            <h4 className="font-semibold text-sky-900 text-sm flex items-center">
+                              <Pill className="w-4 h-4 mr-2" /> Traitements chroniques — renouvellement
+                            </h4>
+                            <p className="text-xs text-sky-700">Recréez une ordonnance identique pour ce patient sans refaire la saisie (maladie chronique suivie).</p>
+                            <div className="space-y-2">
+                              {renewableOrders.map(o => (
+                                <div key={o.id} className="flex justify-between items-center text-sm p-3 bg-white rounded-lg border border-sky-200 shadow-sm">
+                                   <div className="flex flex-col min-w-0">
+                                     <span className="font-semibold text-slate-700 text-xs line-clamp-1">{o.details}</span>
+                                     <span className="text-slate-400 text-[11px] mt-0.5">Exécutée le {new Date(o.date).toLocaleDateString('fr-FR')}</span>
+                                   </div>
+                                   <button
+                                     type="button"
+                                     className="ml-4 shrink-0 text-[11px] font-semibold text-sky-700 hover:text-sky-900 hover:bg-sky-100 border border-sky-300 rounded-md px-2.5 py-1 transition-colors"
+                                     onClick={() => {
+                                       if (window.confirm("Renouveler cette ordonnance ? Un nouvel ordre sera envoyé à la pharmacie.")) {
+                                         renewOrder(o.id);
+                                       }
+                                     }}
+                                   >
+                                     Renouveler
+                                   </button>
                                 </div>
                               ))}
                             </div>

@@ -130,7 +130,7 @@ export function applyDictatedOrders(
  * consultation (fix 7 : useMemo sur les états dérivés chauds).
  */
 export function useConsultationWorkflow(selectedPatientId: string | null) {
-  const { patients, orders, currentUser, activeModules, addOrder, cancelOrder } = useApp();
+  const { patients, orders, currentUser, activeModules, addOrder, cancelOrder, renewOrder } = useApp();
 
   /** File du médecin : payés d'abord, filtrés par service (polyclinique), actifs avant traités, urgences gynéco/pédiatrie gérées par la page. */
   const myPatients = useMemo(
@@ -164,6 +164,14 @@ export function useConsultationWorkflow(selectedPatientId: string | null) {
     [orders, selectedPatientId]
   );
 
+  /** Fix #10 : ordres pharmacie exécutés, renouvelables (traitement chronique). */
+  const renewableOrders = useMemo(
+    () => selectedPatientId
+      ? orders.filter(o => o.patientId === selectedPatientId && o.type === 'pharmacy' && o.status === 'completed')
+      : [],
+    [orders, selectedPatientId]
+  );
+
   /** Services de transfert disponibles (memoïsés, service courant exclu). */
   const availableServices = useMemo(
     () => buildAvailableServices(activeModules, selectedPatient?.targetService),
@@ -181,9 +189,11 @@ export function useConsultationWorkflow(selectedPatientId: string | null) {
     myPatients,
     selectedPatient,
     activePatientOrders,
+    renewableOrders,
     availableServices,
     createDictatedOrders,
     cancelOrder,
+    renewOrder,
   };
 }
 

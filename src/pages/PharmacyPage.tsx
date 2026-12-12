@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useApp, StockItem, generateId } from '../context/AppContext';
+import { useApp, StockItem, generateId, DRUG_CATALOG } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { Store, Search, AlertTriangle, CheckCircle, PackagePlus, Plus } from 'lucide-react';
@@ -201,6 +201,14 @@ export default function PharmacyPage() {
             <CardHeader className="border-b border-slate-100 bg-slate-50/50">
               <CardTitle className="text-lg">État des Stocks</CardTitle>
               <p className="text-xs text-slate-400">{pharmacyStock.length} articles référencés • sauvegarde persistante</p>
+              {/* Fix #7 : valorisation du stock avec le catalogue des prix */}
+              {(() => {
+                const totalValue = pharmacyStock.reduce((sum, item) => {
+                  const drug = DRUG_CATALOG[item.name];
+                  return sum + (drug ? drug.price * item.quantity : 0);
+                }, 0);
+                return <p className="text-sm font-bold text-emerald-700 mt-1">Valorisation : {totalValue.toLocaleString('fr-GN')} FG</p>;
+              })()}
             </CardHeader>
             <CardContent className="p-0">
               <div className="p-4 border-b border-slate-100 relative">

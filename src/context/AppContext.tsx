@@ -387,6 +387,10 @@ interface AppState {
   dischargePatient: (id: string, note?: string) => void;
   /** Fix C2 : annule un ordre en attente (traçabilité au dossier si patient lié). */
   cancelOrder: (id: string) => void;
+  /** Fix #10 : renouvelle un ordre pharmacie exécuté (traitement chronique) — recrée un ordre en attente. */
+  renewOrder: (id: string) => void;
+  /** Fix #15 : fusionne un doublon dans le dossier conservé (historique, ordres, paiements, contacts). */
+  mergePatients: (keepId: string, duplicateId: string) => void;
   /** Fix C2 : rembourse un paiement, restaure les ordres et la consultation due. */
   refundPayment: (id: string) => void;
   /** Sérialise toutes les données locales (hospi_*) en JSON horodaté. */
@@ -694,6 +698,83 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Fix #10 : renouvellement d'un traitement chronique — recrée un ordre pharmacie
+  // en attente à partir d'un ordre déjà exécuté (traçabilité au dossier du patient).
+  const renewOrder = (id: string) => {
+    const order = orders.find(o => o.id === id);
+    if (!order || order.type !== 'pharmacy' || order.status !== 'completed') return;
+    const newOrder: Order = {
+      id: generateId('ORD'),
+      patientId: order.patientId,
+      type: 'pharmacy',
+      details: `[Renouvellement] ${order.details}`,
+      status: 'pending',
+      fee: order.fee,
+      date: new Date().toISOString(),
+      prescribedBy: currentUser?.name || order.prescribedBy,
+    };
+    setOrders(prev => [...prev, newOrder]);
+    const patient = patients.find(p => p.id === order.patientId);
+    if (patient) {
+      const record = {
+        id: generateId('REC'),
+        date: new Date().toISOString(),
+        type: 'renouvellement',
+        summary: `Renouvellement d'ordonnance : ${order.details.slice(0, 60)}`,
+        details: { originalOrderId: order.id, newOrderId: newOrder.id, prescripteur: newOrder.prescribedBy },
+      };
+      setPatients(prev => prev.map(p => p.id === patient.id
+        ? { ...p, medicalRecords: [...(p.medicalRecords || []), record] }
+        : p));
+    }
+  };
+
+  // Fix #15 : fusion de doublons — l'ensemble du parcours (consultations, ordres,
+  // paiements, historique, contacts) est rattaché au dossier conservé, le doublon
+  // est supprimé. Une entrée de traçabilité est ajoutée au dossier fusionné.
+  const mergePatients = (keepId: string, duplicateId: string) => {
+    if (keepId === duplicateId) return;
+    const keep = patients.find(p => p.id === keepId);
+    const dup = patients.find(p => p.id === duplicateId);
+    if (!keep || !dup) return;
+
+    // Contacts / démographie : compléter les champs vides du dossier conservé
+    const mergedPatient: Patient = {
+      ...keep,
+      phone: keep.phone || dup.phone,
+      fatherName: keep.fatherName || dup.fatherName,
+      motherName: keep.motherName || dup.motherName,
+      neighborhood: keep.neighborhood || dup.neighborhood,
+      city: keep.city || dup.city,
+      bloodGroup: keep.bloodGroup || dup.bloodGroup,
+      rhFactor: keep.rhFactor || dup.rhFactor,
+      profession: keep.profession || dup.profession,
+      companionName: keep.companionName || dup.companionName,
+      companionPhone: keep.companionPhone || dup.companionPhone,
+      // Historique de consultations : union sans doublons
+      history: Array.from(new Set([...(keep.history || []), ...(dup.history || [])])),
+      medicalRecords: [
+        ...(keep.medicalRecords || []),
+        {
+          id: generateId('FUS'),
+          date: new Date().toISOString(),
+          type: 'fusion',
+          summary: `Dossier fusionné : ${dup.name} (${dup.id}) rattaché à ce dossier.`,
+          details: { mergedPatientId: dup.id, mergedPatientName: dup.name },
+        },
+        ...(dup.medicalRecords || []),
+      ],
+    };
+
+    setPatients(prev => prev
+      .map(p => p.id === keepId ? mergedPatient : p)
+      .filter(p => p.id !== duplicateId));
+    // Rattacher consultations, ordres et paiements au dossier conservé
+    setConsultations(prev => prev.map(c => c.patientId === duplicateId ? { ...c, patientId: keepId } : c));
+    setOrders(prev => prev.map(o => o.patientId === duplicateId ? { ...o, patientId: keepId } : o));
+    setPayments(prev => prev.map(p => p.patientId === duplicateId ? { ...p, patientId: keepId } : p));
+  };
+
   // Fix C2 : remboursement — restaure les ordres payés, la consultation due,
   // et archive l'opération au dossier du patient (traçabilité financière/médicale).
   const refundPayment = (id: string) => {
@@ -805,7 +886,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isSetup, setSetup, architectureMode, setArchitectureMode, activeModules, toggleModule, setActiveModules,
     currentUser, users, login, logout, registerUser, findUserByName, getUserById,
     deleteAccount, exportBackup, importBackup,
-    dischargePatient, cancelOrder, refundPayment,
+    dischargePatient, cancelOrder, renewOrder, mergePatients, refundPayment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,
     orders, addOrder, updateOrder, completeOrder,

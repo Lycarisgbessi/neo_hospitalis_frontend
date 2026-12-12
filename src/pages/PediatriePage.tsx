@@ -10,10 +10,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs'
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
+import { buildVaccinationCalendar, countLateDoses, nextVaccinesSummary } from '../lib/vaccination';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
-import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, AlertCircle, History, ShieldAlert, Baby, Scale, Brain, Mic, X, CheckCircle2 } from 'lucide-react';
+import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, AlertCircle, History, ShieldAlert, Baby, Scale, Brain, Mic, X, CheckCircle2, CalendarCheck } from 'lucide-react';
 
 /** Champs communs à toutes les consultations pédiatriques. */
 const PED_COMMON: Record<string, string> = {
@@ -152,7 +153,7 @@ export default function PediatriePage() {
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   // Fix 6/7 : logique partagée mémoïsée (hook dédié — la file pédiatrie reste locale)
   const workflow = useConsultationWorkflow(selectedPatientId);
-  const { selectedPatient, activePatientOrders, availableServices, createDictatedOrders, cancelOrder } = workflow;
+  const { selectedPatient, activePatientOrders, renewableOrders, availableServices, createDictatedOrders, cancelOrder, renewOrder } = workflow;
 
   // Triage Pediatrique Data
   const pedTriage = selectedPatient?.pediatrieTriage;
@@ -173,6 +174,10 @@ export default function PediatriePage() {
   const [examPhysical, setExamPhysical] = useState({ etatGeneral: '', conscience: '', coloration: '', hydratation: '', scoreDouleur: '', orl: '', otoscopie: '', pleuropulmonaire: '', signesDeLutte: '', cardio: '', trc: '', abdo: '', hepatoSplenomegalie: '', neuro: '', cutane: '', organesGenitaux: '' });
   const [croissance, setCroissance] = useState({ alimentationType: '', nbRepas: '', qualiteAppetit: '', tenueTete: '', positionAssise: '', marche: '', dentition: '', motriciteFine: '', langage: '', sociabilite: '', scolarite: '', courbes: '', troublesAlim: '' });
   const [vaccination, setVaccination] = useState({ carnetAJour: 'Oui', bcgPolio0: false, penta1: false, penta2: false, penta3: false, rotavirus: false, pneumocoque: false, rrFj: false, vitamineA: false, deparasitage: false, vaccinsCeJour: '', prochainsVaccins: '', reactions: '', observations: '' });
+
+  // Fix #13 : calendrier vaccinal PEV calculé selon l'âge du patient
+  const vaccinationCalendar = buildVaccinationCalendar(selectedPatient?.age ?? 0, vaccination);
+  const lateDoseCount = countLateDoses(vaccinationCalendar);
   const [neonat, setNeonat] = useState({ atcdMaternels: '', serologiesMat: '', deroulementGrossesse: '', modeAccouchement: 'Voie Basse', liquideAmniotique: 'Clair', ruptureMembranes: '', apgar1: '', apgar5: '', apgar10: '', reanimation: 'Non', silverman: '', cri: '', tonus: '', reflexesArchaiques: '', ictere: '', mensurationsNaiss: '', traitementNaiss: '' });
 
   // Modals & Transfer state
@@ -876,6 +881,52 @@ export default function PediatriePage() {
                                  </div>
                                </div>
 
+                               {/* Fix #13 : calendrier PEV calculé selon l'âge */}
+                               <div className="p-4 bg-white rounded-lg border border-emerald-200 space-y-3">
+                                 <div className="flex items-center justify-between flex-wrap gap-2">
+                                   <h4 className="text-sm font-bold text-emerald-900 flex items-center">
+                                     <CalendarCheck className="w-4 h-4 mr-2" /> Calendrier PEV — {selectedPatient?.name || 'patient'}, {selectedPatient?.age ?? 0} an{(selectedPatient?.age ?? 0) > 1 ? 's' : ''}
+                                   </h4>
+                                   {lateDoseCount > 0 ? (
+                                     <Badge variant="destructive">{lateDoseCount} dose{lateDoseCount > 1 ? 's' : ''} en retard</Badge>
+                                   ) : (
+                                     <Badge variant="success">À jour selon les cases cochées</Badge>
+                                   )}
+                                 </div>
+                                 <div className="overflow-x-auto">
+                                   <table className="w-full text-xs">
+                                     <thead>
+                                       <tr className="text-left text-slate-500 border-b border-slate-200">
+                                         <th className="py-1.5 pr-2 font-semibold">Période</th>
+                                         <th className="py-1.5 pr-2 font-semibold">Vaccin</th>
+                                         <th className="py-1.5 font-semibold">Statut</th>
+                                       </tr>
+                                     </thead>
+                                     <tbody>
+                                       {vaccinationCalendar.map(row => (
+                                         <tr key={row.id} className="border-b border-slate-100 last:border-0">
+                                           <td className="py-1.5 pr-2 text-slate-600 whitespace-nowrap">{row.period}</td>
+                                           <td className="py-1.5 pr-2 font-medium text-slate-800">{row.label}</td>
+                                           <td className="py-1.5">
+                                             {row.status === 'received' && <span className="text-emerald-700 font-semibold">✓ Reçu</span>}
+                                             {row.status === 'late' && <span className="text-red-600 font-bold">⚠ En retard (rattrapage)</span>}
+                                             {row.status === 'upcoming' && <span className="text-sky-600 font-medium">À venir</span>}
+                                             {row.status === 'n-a' && <span className="text-slate-400">Hors âge</span>}
+                                           </td>
+                                         </tr>
+                                       ))}
+                                     </tbody>
+                                   </table>
+                                 </div>
+                                 <button
+                                   type="button"
+                                   className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:bg-emerald-100 border border-emerald-300 rounded-md px-2.5 py-1 transition-colors"
+                                   onClick={() => setVaccination(v => ({ ...v, prochainsVaccins: nextVaccinesSummary(vaccinationCalendar) || 'Aucune dose prévue selon le calendrier.' }))}
+                                 >
+                                   Pré-remplir les prochains vaccins d'après le calendrier
+                                 </button>
+                               </div>
+
                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Vaccins effectués ce jour</label><Textarea value={vaccination.vaccinsCeJour} onChange={e=>setVaccination({...vaccination, vaccinsCeJour: e.target.value})} placeholder="Qu'avez-vous administré ou prescrit ce jour ?" className="min-h-[60px] bg-white"/></div>
                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Rendez-vous prochains vaccins</label><Textarea value={vaccination.prochainsVaccins} onChange={e=>setVaccination({...vaccination, prochainsVaccins: e.target.value})} placeholder="Quels vaccins et quand ?" className="min-h-[60px] bg-white"/></div>
@@ -1042,6 +1093,37 @@ export default function PediatriePage() {
                                        </button>
                                      ) : o.status === 'completed' ? <Badge variant="success">Exécuté ✓</Badge> : <Badge variant="success">Payé</Badge>}
                                    </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Fix #10 : renouvellement des traitements chroniques */}
+                        {renewableOrders.length > 0 && (
+                          <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl space-y-3 mt-4">
+                            <h4 className="font-semibold text-sky-900 text-sm flex items-center">
+                              <Pill className="w-4 h-4 mr-2" /> Traitements chroniques — renouvellement
+                            </h4>
+                            <p className="text-xs text-sky-700">Recréez une ordonnance identique pour ce patient sans refaire la saisie (maladie chronique suivie).</p>
+                            <div className="space-y-2">
+                              {renewableOrders.map(o => (
+                                <div key={o.id} className="flex justify-between items-center text-sm p-3 bg-white rounded-lg border border-sky-200 shadow-sm">
+                                   <div className="flex flex-col min-w-0">
+                                     <span className="font-semibold text-slate-700 text-xs line-clamp-1">{o.details}</span>
+                                     <span className="text-slate-400 text-[11px] mt-0.5">Exécutée le {new Date(o.date).toLocaleDateString('fr-FR')}</span>
+                                   </div>
+                                   <button
+                                     type="button"
+                                     className="ml-4 shrink-0 text-[11px] font-semibold text-sky-700 hover:text-sky-900 hover:bg-sky-100 border border-sky-300 rounded-md px-2.5 py-1 transition-colors"
+                                     onClick={() => {
+                                       if (window.confirm("Renouveler cette ordonnance ? Un nouvel ordre sera envoyé à la pharmacie.")) {
+                                         renewOrder(o.id);
+                                       }
+                                     }}
+                                   >
+                                     Renouveler
+                                   </button>
                                 </div>
                               ))}
                             </div>

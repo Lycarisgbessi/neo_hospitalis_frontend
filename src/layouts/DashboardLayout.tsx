@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { AIAssistant } from '../components/AIAssistant';
+import { GlobalPatientSearch } from '../components/GlobalPatientSearch';
 
 export default function DashboardLayout() {
   const { currentUser, logout, activeModules, hospitalProfile } = useApp();
@@ -262,6 +263,8 @@ export default function DashboardLayout() {
           </div>
         </div>
         <AIAssistant />
+        {/* Fix #14 : recherche patient globale disponible depuis toutes les pages (Ctrl+K) */}
+        <GlobalPatientSearch />
       </main>
     </div>
   );
