@@ -378,6 +378,8 @@ export default function GynecoPage() {
       // Hospitalisation prioritaire ; sinon transfert → retour à la caisse
       // (waiting_payment) pour refacturation ; sinon sortie (treated).
       status: hospitalize ? 'hospitalized' : transferTarget ? 'waiting_payment' : 'treated',
+      // Fix : horodater l'admission — dischargePatient et le badge "depuis X j" s'appuient sur ce champ
+      ...(hospitalize ? { hospitalizedAt: new Date().toISOString() } : {}),
       ...(transferTarget && !hospitalize ? { targetService: transferTarget, consultationFeePaid: false } : {}),
       history: [...(selectedPatient?.history || []), newConsultation.id]
     });

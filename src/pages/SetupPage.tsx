@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useApp, ArchitectureMode, ModuleType, HospitalProfile, generateId, hashPassword } from '../context/AppContext';
@@ -118,6 +118,7 @@ export default function SetupPage() {
     });
   };
 
+  const launchTimerRef = useRef<number | null>(null);
   const launch = () => {
     setHospitalProfile({ name: profile.name.trim(), city: profile.city.trim() || 'Conakry', phone: profile.phone.trim() });
     setArchitectureMode(mode);
@@ -128,8 +129,15 @@ export default function SetupPage() {
     setSetup(true);
     setConfetti(true);
     setDone(true);
-    window.setTimeout(() => navigate('/'), 2600);
+    launchTimerRef.current = window.setTimeout(() => navigate('/'), 2600);
   };
+
+  // Nettoyage du timer de lancement : si l'utilisateur (ou un test E2E) quitte
+  // /setup avant la fin des 2,6 s, la navigation différée ne doit pas déclencher
+  // un saut de route inattendu au milieu d'un autre parcours.
+  useEffect(() => () => {
+    if (launchTimerRef.current) window.clearTimeout(launchTimerRef.current);
+  }, []);
 
   const canContinue = step !== 1 || profile.name.trim().length > 0;
 

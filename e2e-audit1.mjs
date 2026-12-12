@@ -187,8 +187,9 @@ step("T1-refacturation-cardiologie",
   t1ligne.some(i => i.includes("Frais de Consultation")) && t1ligne.some(i => i.includes("50")),
   t1ligne.join(" | ").slice(0, 90));
 
-// ═══ T2 : ordre à 0 FG visible et payable à la caisse ═══
+// ═══ T2 : ordre catalogue visible et payable à la caisse ═══
 await nav("/doctor"); await waitText("File d'attente");
+await sleep(800);
 await evalP(`(() => { const c = [...document.querySelectorAll('div')].find(d => String(d.className).includes('cursor-pointer') && d.textContent.includes('Jean Dupont')); if (c) c.click(); return 1; })()`);
 await sleep(800);
 await clickBtn("Diagnostics & Actes"); await sleep(500);
@@ -198,10 +199,11 @@ await sleep(250);
 await clickBtn("Valider & Enregistrer"); await sleep(800);
 const jean = await getPat("Jean Dupont");
 const t2ordres = jean ? await ordresOf(jean.id) : [];
-// Le nouvel ordre dicté : Amoxicilline seul, sans le tarif saisi → 0 FG (catalogue pharmacie).
+// Fix #7 : tarif estimé automatiquement depuis le catalogue pharmacie —
+// Amoxicilline (correspondance Amoxicilline 500mg, Qté 1) → 150 FG.
 // (ORD-001 est l'ordonnance de démonstration préexistante à 12 000 FG — on l'exclut.)
 const pharm = t2ordres.find(o => o.type === "pharmacy" && o.id !== "ORD-001");
-step("T2-ordre-0fg-cree", Boolean(pharm) && pharm.fee === 0 && pharm.status === "pending", pharm ? `fee=${pharm.fee}, ${pharm.details.slice(0, 40)}` : "ABSENT");
+step("T2-ordre-catalogue-cree", Boolean(pharm) && pharm.fee === 150 && pharm.status === "pending", pharm ? `fee=${pharm.fee}, ${pharm.details.slice(0, 40)}` : "ABSENT");
 await nav("/caisse"); await waitText("Facturations en Attente");
 await evalP(`(() => { const li = [...document.querySelectorAll('li')].find(l => l.textContent.includes('Jean Dupont')); if (li) li.click(); return 1; })()`);
 await sleep(700);

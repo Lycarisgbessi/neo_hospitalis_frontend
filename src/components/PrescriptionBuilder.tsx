@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { Textarea } from './ui/Textarea';
@@ -68,6 +68,37 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
     return alerts;
   }, [allergies, type, medications]);
 
+  // Fix #7 : prix par ligne depuis le catalogue pharmacie + estimation automatique du tarif
+  // (memos AVANT tout return conditionnel — Rules of Hooks)
+  const medicationPrices = useMemo(() => medications.map(m => {
+    const drug = findCatalogDrug(m.name);
+    const qty = Math.max(1, parseInt(m.quantity) || 1);
+    return drug ? { drug, qty, lineTotal: drug.price * qty } : null;
+  }), [medications]);
+
+  const estimatedFee = useMemo(
+    () => medicationPrices.reduce((sum, p) => sum + (p?.lineTotal ?? 0), 0),
+    [medicationPrices]
+  );
+
+  // L'estimation catalogue ne s'applique qu'aux ordonnances pharmacie —
+  // labo/imagerie/soins retombent sur le tarif catalogue PRICING_CATALOG côté page.
+  const handleSubmit = () => {
+    const autoFee = type === 'pharmacy' ? (parseInt(fee) || estimatedFee) : parseInt(fee) || 0;
+    onSubmit(generateDetails(), autoFee);
+  };
+
+  // Nouveau contexte : chaque type d'ordre repart d'un formulaire vierge
+  // (sinon les médicaments saisis pour une ordonnance précédente polluent
+  // la tarification du type suivant — E2E FL3).
+  useEffect(() => {
+    setMedications([{ ...EMPTY_MED }]);
+    setFee('');
+    setLabTests([]);
+    setOtherLabTests('');
+    setNursingCare('');
+  }, [type]);
+
   if (!type) return null;
 
   const today = new Date().toLocaleDateString('fr-FR');
@@ -81,18 +112,6 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
     setMedications(newMeds.length ? newMeds : [{ ...EMPTY_MED }]);
   };
 
-  // Fix #7 : prix par ligne depuis le catalogue pharmacie + estimation automatique du tarif
-  const medicationPrices = useMemo(() => medications.map(m => {
-    const drug = findCatalogDrug(m.name);
-    const qty = Math.max(1, parseInt(m.quantity) || 1);
-    return drug ? { drug, qty, lineTotal: drug.price * qty } : null;
-  }), [medications]);
-
-  const estimatedFee = useMemo(
-    () => medicationPrices.reduce((sum, p) => sum + (p?.lineTotal ?? 0), 0),
-    [medicationPrices]
-  );
-
   const generateDetails = () => {
     if (type === 'pharmacy') return medications.map(m => `${m.name} ${m.dosage} ${m.form} - ${m.frequency} pdt ${m.duration} - Qté: ${parseInt(m.quantity) || 1} (${m.instructions})`).join('\n');
     if (type === 'lab') {
@@ -102,11 +121,6 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
     if (type === 'imagerie') return `Type: ${imagerieType}\nRégion: ${imagerieRegion}\nIndication Clinique: ${imagerieIndication}`;
     if (type === 'nursing') return nursingCare;
     return '';
-  };
-
-  const handleSubmit = () => {
-    // Fix #7 : si le médecin n'a pas saisi de tarif, appliquer l'estimation catalogue
-    onSubmit(generateDetails(), parseInt(fee) || estimatedFee);
   };
 
   const getTitleInfo = () => {

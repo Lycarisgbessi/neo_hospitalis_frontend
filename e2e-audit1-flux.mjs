@@ -178,8 +178,10 @@ const ordres3 = m3 ? await ordresOf(m3.id) : [];
 step("FL3-transfert-general",
   m3.status === "waiting_payment" && m3.targetService === "general" && m3.consultationFeePaid === false,
   `${m3.status}/${m3.targetService}`);
+// Fix #7 : l'ordonnance pharmacie est valorisée automatiquement depuis le catalogue
+// ("Fer + Acide folique", Qté 1 → 60 FG) ; labo/imagerie gardent le tarif catalogue.
 step("FL3-trois-ordres",
-  ordres3.length === 3 && ordres3.some(o => o.type === "pharmacy" && o.fee === 0) && ordres3.some(o => o.type === "lab" && o.fee === 100000) && ordres3.some(o => o.type === "imagerie" && o.fee === 250000),
+  ordres3.length === 3 && ordres3.some(o => o.type === "pharmacy" && o.fee === 60) && ordres3.some(o => o.type === "lab" && o.fee === 100000) && ordres3.some(o => o.type === "imagerie" && o.fee === 250000),
   ordres3.map(o => o.type + ":" + o.fee).join(", "));
 
 // ═══ FL4 : Caisse — consultation générale + 3 actes (365 000 FG) ═══
@@ -191,8 +193,9 @@ await evalP(`(() => { [...document.querySelectorAll('label')].filter(l => l.quer
 await sleep(300);
 await clickBtn("Valider le règlement"); await sleep(1100);
 const m4 = await getPat("Mariama Sylla");
+// Fix #7 : l'ordonnance pharmacie est facturée (60 FG catalogue) — plus d'acte "offert".
 step("FL4-refacturation-actes",
-  items4.length === 4 && items4.some(i => i.includes("Consultation") && i.includes("15")) && items4.some(i => i.includes("offert")) && m4.status === "waiting_consultation",
+  items4.length === 4 && items4.some(i => i.includes("Consultation") && i.includes("15")) && items4.some(i => i.includes("(pharmacy)") && !i.includes("offert")) && m4.status === "waiting_consultation",
   `${items4.length} items → ${m4.status}`);
 
 // ═══ FL5 : Laboratoire exécute ═══
@@ -259,7 +262,7 @@ const m10 = await getPat("Mariama Sylla");
 const recs10 = m10 ? await recordsOf(m10.id) : [];
 const payTotal = await evalP(`JSON.parse(localStorage.getItem('hospi_payments')).reduce((a,p)=>a+p.totalPaid,0)`);
 step("FL10-fin-parcours",
-  m10.status === "treated" && recs10.length === 3 && payTotal === 405000,
+  m10.status === "treated" && recs10.length === 3 && payTotal === 405060,
   `${m10.status}, records=${recs10.length}, recettes=${payTotal} FG (40k + 365k attendu)`);
 
 // ═══ FL11 (Y2) : âge extrême écrêté ═══

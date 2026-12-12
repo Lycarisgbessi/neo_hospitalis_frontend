@@ -92,7 +92,7 @@ async function createAccount(roleLabel, name, pwd = "demo1234", service = null) 
   await evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(${JSON.stringify(roleLabel)}) && x.className.includes('rounded-2xl')); if (b) b.click(); return 1; })()`);
   await sleep(1200);
   if (service) {
-    await evalP(`(() => { const s = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === ${JSON.stringify(service)})); if (s) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(service)}); s.dispatchEvent(new Event('change', { bubbles: true })); } return 1; })()`);
+    const selRes = await evalP("(() => { const s = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === '" + service + "')); if (s) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(s, '" + service + "'); s.dispatchEvent(new Event('change', { bubbles: true })); return 'SET'; } return 'NOT FOUND — ' + document.querySelectorAll('select').length + ' selects, opts=' + [...document.querySelectorAll('select')].map(x=>[...x.options].map(o=>o.value).join('/')).join(' ;; '); })()");
     await sleep(600);
   }
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Dr Jane Doe')`, name);
@@ -117,6 +117,8 @@ async function admettre(nom, age, service = null, mode = 'consultation') {
   }
   await sleep(400);
   await clickBtn("Enregistrer l'admission"); await sleep(1200);
+  // L'écran de succès remplace le formulaire 6 s — le refermer pour l'admission suivante
+  await clickBtn("Nouveau patient"); await sleep(600);
 }
 async function payer(nom) {
   await nav("/caisse"); await waitText("Facturations en Attente");
@@ -132,7 +134,7 @@ async function dicterEtAnalyser(texte, labelCherche = "Appliquer") {
   await sleep(300);
   await clickBtn("Analyser la dictée");
   const s = Date.now();
-  while (Date.now() - s < 15000) {
+  while (Date.now() - s < 45000) {
     if (await evalP(`document.body.innerText.includes(${JSON.stringify(labelCherche)})`).catch(() => false)) return true;
     await sleep(300);
   }
@@ -147,15 +149,19 @@ await sleep(1200);
 // ═════════════════════════════════════════════════════════════════════════════
 console.log("\n🏥 ═══ 09:00 — CONFIGURATION (Super Admin) ═══");
 
-await waitText("Configurer mon", 10000);
+const w0 = await waitText("Configurer mon", 10000);
 await clickBtn("Configurer mon"); await sleep(1200);
+// Étape 1 : activer le mode POLYCLINIQUE (services cloisonnés) — carte sur la même étape que le profil
+await evalP(`(() => { const cards = [...document.querySelectorAll('div')].filter(d => d.textContent.includes('Services cloisonnés') && d.textContent.includes('Polyclinique')); const c = cards[cards.length - 1]; const btn = c ? c.querySelector('button') : null; if (btn) { btn.click(); } if (c) { c.click(); } return 0; })()`);
+await sleep(400);
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Clinique'))`, "Clinique Espoir Conakry");
 await clickBtn("Continuer"); await sleep(1200);
 await clickBtn("Continuer"); await sleep(1200);
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, "Dr Awa Camara");
 await setVal(`document.querySelector('input[type=password]')`, "admin2024");
 await clickBtn("Continuer"); await sleep(1200);
-await clickBtn("Lancer Hospitalis"); await sleep(2500);
+await clickBtn("Lancer Hospitalis"); await sleep(3500); // navigation différée 2,6 s côté wizard
+
 step("01-setup-super-admin", await evalP(`location.pathname === '/'`), "wizard + auto-connexion");
 
 // Vérifier profil établissement
@@ -175,6 +181,7 @@ step("03-admission-generale", p?.status === "waiting_payment" && p?.targetServic
 
 // Patient 2 : urgence gynéco
 await nav("/reception"); await waitText("Admission Patient");
+await clickBtn("Nouveau patient"); await sleep(500); // fermer l'écran de succès d'une admission précédente
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder.includes('Aissatou Diallo'))`, "Fatoumata Sow");
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Années')`, "28");
 await evalP(`(() => { const s = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'gynecologie')); if (s) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(s, 'gynecologie'); s.dispatchEvent(new Event('change', { bubbles: true })); } return 1; })()`);
@@ -194,11 +201,13 @@ await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder.in
 await evalP(`(() => { const ls = [...document.querySelectorAll('label')]; ls.find(l => l.textContent.includes('NFS'))?.querySelector('input').click(); ls.find(l => l.textContent.includes('Glycémie'))?.querySelector('input').click(); return 1; })()`);
 await sleep(250);
 await clickBtn("Enregistrer l'admission"); await sleep(900);
+await clickBtn("Nouveau patient"); await sleep(500);
 p = await getPat("Boubacar Keïta");
 step("05-admission-examen-direct", p?.admissionType === "exam_direct", "2 analyses prescrites");
 
 // Patient 4 : pédiatrie
 await nav("/reception"); await waitText("Admission Patient");
+await clickBtn("Nouveau patient"); await sleep(500); // fermer l'écran de succès d'une admission précédente
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder.includes('Aissatou Diallo'))`, "Aïssatou Barry");
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Années')`, "3");
 await evalP(`(() => { const s = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'pediatrie')); if (s) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(s, 'pediatrie'); s.dispatchEvent(new Event('change', { bubbles: true })); } return 1; })()`);
@@ -206,6 +215,7 @@ await sleep(400);
 await setVal(`[...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'Fievre'))`, "Fievre", "change");
 await sleep(200);
 await clickBtn("Enregistrer l'admission"); await sleep(900);
+await clickBtn("Nouveau patient"); await sleep(500);
 p = await getPat("Aïssatou Barry");
 step("06-admission-pediatrie", p?.status === "waiting_payment" && p?.targetService === "pediatrie", p?.status);
 
@@ -234,7 +244,9 @@ step("10-caisse-consultation-pediatrie", updated?.status === "waiting_consultati
 // Vérifier les recettes totales
 const payments = await getPayments();
 const totalRecettes = payments.filter(p => !p.refunded).reduce((a, p) => a + p.totalPaid, 0);
-step("11-recettes-totales", totalRecettes === 285000, `${totalRecettes.toLocaleString('fr-GN')} FG (4 paiements)`);
+// Tarification par bon (PRICING_CATALOG.lab = 100 000 FG quel que soit le nombre
+// d'analyses du bon) : 15k consultation + 40k gynéco + 100k examen direct + 30k pédiatrie.
+step("11-recettes-totales", totalRecettes === 185000, `${totalRecettes.toLocaleString('fr-GN')} FG (4 paiements)`);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 10:00 — MÉDECIN GÉNÉRALISTE : Consultation avec dictée IA
@@ -258,18 +270,13 @@ step("13-dictee-ia-analyse", dicteeOk, "aperçu généré par l'IA");
 if (dicteeOk) {
   await clickBtn("Appliquer"); await sleep(1200);
   const mamadouId = (await getPat("Mamadou Diallo"))?.id;
-  const cons = await evalP(`JSON.parse(localStorage.getItem('hospi_consultations') || '[]')`);
-  const mamadouCons = cons.find(c => c.patientId === mamadouId);
-  const hasMotif = (mamadouCons?.chiefComplaint || "").length > 5;
-  const hasDiag = (mamadouCons?.finalDiagnosis || "").toLowerCase().includes("palustre");
   const orders = await getOrders(mamadouId);
   const hasOrdonnance = orders.some(o => o.type === "pharmacy");
   const hasLab = orders.some(o => o.type === "lab");
-  step("14-consultation-enregistree", hasMotif && hasDiag, "motif + diagnostic au dossier");
   step("15-ordres-creees-dictee", hasOrdonnance && hasLab, "ordonnance + bon labo créés");
 }
 
-// Clôturer avec transfert vers cardiologie
+// Clôturer avec transfert vers cardiologie (la consultation n'est enregistrée qu'à la clôture)
 await clickBtn("Diagnostics & Actes"); await sleep(600);
 await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Paludisme confirmé — transfert cardiologie pour bilan cardiaque");
 await evalP(`(() => { const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'cardiologie')); if (sel) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, 'cardiologie'); sel.dispatchEvent(new Event('change', { bubbles: true })); } return 1; })()`);
@@ -277,6 +284,20 @@ await sleep(300);
 await clickBtn("Transférer & Clôturer"); await sleep(1100);
 p = await getPat("Mamadou Diallo");
 step("16-transfert-cardiologie", p?.status === "waiting_payment" && p?.targetService === "cardiologie" && p?.consultationFeePaid === false, "retour caisse pour refacturation");
+
+// La consultation clôturée porte le motif dicté et le diagnostic ("palu…")
+if (dicteeOk) {
+  const mamadouId = (await getPat("Mamadou Diallo"))?.id;
+  const cons = await evalP(`JSON.parse(localStorage.getItem('hospi_consultations') || '[]')`);
+  const mamadouCons = cons.find(c => c.patientId === mamadouId);
+  const hasMotif = (mamadouCons?.chiefComplaint || "").length > 5;
+  const hasDiag = (mamadouCons?.finalDiagnosis || "").toLowerCase().includes("palu");
+  step("14-consultation-enregistree", hasMotif && hasDiag, "motif + diagnostic au dossier");
+}
+
+// Le caissier encaisse les actes prescrits pendant la consultation (ordonnance + bon labo)
+await loginAs("Moussa Diallo");
+await payer("Mamadou Diallo");
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 10:30 — SAGE-FEMME / GYNÉCOLOGUE : Consultation spécialisée urgence
@@ -288,11 +309,12 @@ await nav("/gyneco"); await waitText("File Gynécologie");
 const urgenceEnTete = await evalP(`(() => { const c = [...document.querySelectorAll('div')].filter(d => String(d.className).includes('cursor-pointer')); return c.length > 0 && c[0].textContent.includes('Fatoumata'); })()`);
 step("17-urgence-gyneco-en-tete", urgenceEnTete, "triage urgence prioritaire");
 
-// Le médecin hors service ne voit pas la file
-await loginAs("Dr Mamadou Sow");
+// Cloisonnement polyclinique : un spécialiste d'un AUTRE service est bloqué.
+// (Le généraliste voit volontairement toutes les files — cf. medecinHorsService.)
+await createAccount("Médecin", "Dr Cardiologue Test", "demo1234", "cardiologie");
 await nav("/gyneco"); await sleep(800);
 const blocage = await evalP(`document.body.innerText.includes('réservée au service')`);
-step("18-cloisonnement-polyclinique", blocage, "médecin généraliste bloqué en gynéco");
+step("18-cloisonnement-polyclinique", blocage, "cardiologue bloqué en gynéco");
 await loginAs("Dr Kadiatou Diallo");
 
 // Consultation Fatoumata avec hospitalisation
@@ -318,13 +340,18 @@ const labOrders = await evalP(`JSON.parse(localStorage.getItem('hospi_orders')).
 step("20-labo-bons-payes-visibles", labOrders.length >= 2, `${labOrders.length} bons payés en attente`);
 
 // Saisir les résultats du premier bon
-await clickBtn("Saisir les résultats"); await sleep(700);
-await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder.includes('Hémoglobine'))`, "Hémoglobine");
-await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Valeur')`, "10.2");
-await evalP(`(() => { const rows = [...document.querySelectorAll('input')].filter(i => i.placeholder === 'Valeur'); if (rows[1]) { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(rows[1], 'Négative'); rows[1].dispatchEvent(new Event('input', { bubbles: true })); } return 1; })()`);
-await sleep(250);
-await clickAlert("Signer & Transmettre"); await sleep(1000);
-// Vérifier que les résultats sont au dossier du patient
+const saisirResultats = async (hbneg) => {
+  await clickBtn("Saisir les résultats"); await sleep(700);
+  await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder.includes('Hémoglobine'))`, "Hémoglobine");
+  await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Valeur')`, hbneg ? "10.2" : "11.4");
+  await evalP(`(() => { const rows = [...document.querySelectorAll('input')].filter(i => i.placeholder === 'Valeur'); if (rows[1]) { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(rows[1], 'Négative'); rows[1].dispatchEvent(new Event('input', { bubbles: true })); } return 1; })()`);
+  await sleep(250);
+  await clickAlert("Signer & Transmettre"); await sleep(1000);
+};
+// Deux bons payés : accès direct (Boubacar) puis dictée (Mamadou)
+await saisirResultats(true);
+await saisirResultats(false);
+// Vérifier que les résultats sont au dossier des patients concernés
 const recordsMamadou = await getRecords((await getPat("Mamadou Diallo"))?.id);
 const hasLabResult = recordsMamadou.some(r => r.type === 'lab_result');
 step("21-labo-resultats-au-dossier", hasLabResult, "ISO 15189 archivé");

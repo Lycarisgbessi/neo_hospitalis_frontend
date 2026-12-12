@@ -189,6 +189,20 @@ export default function ReceptionPage() {
   const resetIdentityFields = () => {
     setName(''); setAge(''); setPhone(''); setFatherName(''); setMotherName(''); setNeighborhood(''); setCity('');
     setBloodGroup(''); setRhFactor(''); setProfession(''); setCompanionName(''); setCompanionPhone('');
+    // Le mode d'admission et les examens directs sont propres À CE patient :
+    // ils repartent à zéro pour l'admission suivante (sinon le mode "Examen direct"
+    // résiduel bloque la création du patient suivant sans examens sélectionnés).
+    setAdmissionMode('consultation');
+    setDirectLab([]);
+    setDirectImaging([]);
+    setExternalPrescriber('');
+    setTargetService('general');
+    // Triage : retour aux valeurs par défaut
+    setMotifPrincipal('Consultation gynecologique');
+    setSituationObstetricale('Pas de grossesse en cours');
+    setUrgence(false); setUrgenceDesc('');
+    setReferee(false); setRefereeDesc('');
+    setPedMotif('Consultation routine');
   };
 
   const handleRegister = (e: React.FormEvent) => {

@@ -296,6 +296,8 @@ export default function DoctorPage() {
       // (waiting_payment) pour refacturation de la consultation spécialisée —
       // fin du trou de facturation des transferts ; sinon sortie (treated).
       status: hospitalize ? 'hospitalized' : transferTarget ? 'waiting_payment' : 'treated',
+      // Fix : horodater l'admission — dischargePatient et le badge "depuis X j" s'appuient sur ce champ
+      ...(hospitalize ? { hospitalizedAt: new Date().toISOString() } : {}),
       ...(transferTarget && !hospitalize ? { targetService: transferTarget, consultationFeePaid: false } : {}),
       history: [...(selectedPatient?.history || []), newConsultation.id]
     });
