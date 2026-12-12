@@ -23,6 +23,8 @@ export default function CashierPage() {
   const [insuranceCoverage, setInsuranceCoverage] = useState<number>(0);
   
   const [showReceipt, setShowReceipt] = useState<string | null>(null);
+  // Fix #18 : feuille de déclaration d'assurance en cours d'affichage (id paiement)
+  const [showClaim, setShowClaim] = useState<string | null>(null);
 
   // ── Enregistrement du contexte IA ────────────────────────────────────────
   useEffect(() => {
@@ -225,6 +227,10 @@ export default function CashierPage() {
                              {pay.refunded && <Badge variant="destructive" className="text-[10px]">Remboursé</Badge>}
                                <span className="flex gap-1 mt-1">
                                <Button variant="ghost" size="sm" className="h-6 text-xs inline-flex md:hidden md:group-hover:inline-flex" onClick={() => setShowReceipt(pay.id)}>Reçu</Button>
+                               {/* Fix #18 : feuille de déclaration d'assurance */}
+                               {pay.insuranceProvider && pay.insuranceCoveragePercentage > 0 && !pay.refunded && (
+                                 <Button variant="ghost" size="sm" className="h-6 text-xs text-blue-600 hover:text-blue-800 inline-flex md:hidden md:group-hover:inline-flex" onClick={() => setShowClaim(pay.id)}>Sinistre</Button>
+                               )}
                                {!pay.refunded && (
                                  <Button variant="ghost" size="sm" className="h-6 text-xs text-red-500 hover:text-red-700 inline-flex md:hidden md:group-hover:inline-flex"
                                    onClick={() => {
@@ -429,6 +435,95 @@ export default function CashierPage() {
                      <Button className="bg-slate-900 hover:bg-slate-800" onClick={() => window.print()}>
                         <FileText className="w-4 h-4 mr-2" />
                         Imprimer
+                     </Button>
+                   </div>
+                </DialogFooter>
+              </div>
+            )
+         })()}
+      </Dialog>
+
+      {/* Fix #18 : Feuille de déclaration d'assurance (document imprimable) */}
+      <Dialog size="lg" open={showClaim !== null} onOpenChange={() => setShowClaim(null)}>
+         {(() => {
+            const pay = payments.find(p => p.id === showClaim);
+            if (!pay) return null;
+            const pat = patients.find(p => p.id === pay.patientId);
+            const claimNumber = `SIN-${pay.id.replace(/[^A-Z0-9]/gi, '').slice(-8).toUpperCase()}`;
+            return (
+              <div className="bg-white text-slate-900 overflow-hidden print-area">
+                <DialogHeader className="bg-blue-900 border-b border-blue-800 p-6">
+                  <DialogTitle className="flex justify-between items-start text-white">
+                     <div>
+                        <span className="text-2xl font-black tracking-tight">Déclaration de Sinistre — Assurance</span>
+                        <p className="text-sm font-medium text-blue-200 mt-1">N° {claimNumber} • {hospitalProfile.name} • {new Date(pay.date).toLocaleDateString('fr-FR')}</p>
+                     </div>
+                     <FileText className="w-10 h-10 text-blue-400 no-print" />
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="p-6 space-y-6 text-sm">
+                   {/* Parties prenantes */}
+                   <div className="grid grid-cols-2 gap-4">
+                      <div className="p-4 border border-slate-200 rounded-lg space-y-1.5">
+                         <p className="text-[11px] font-bold uppercase tracking-widest text-blue-700 mb-1">Assuré / Patient</p>
+                         <p className="font-bold text-base">{pat?.name}</p>
+                         <p className="text-slate-500">Dossier n° {pat?.id} • {pat?.age} ans • {pat?.gender === 'M' ? 'Masculin' : 'Féminin'}</p>
+                         <p className="text-slate-500">{pat?.phone || 'Téléphone non renseigné'}</p>
+                         <p className="text-slate-500">{pat?.neighborhood || ''}{pat?.city ? `, ${pat.city}` : ''}</p>
+                      </div>
+                      <div className="p-4 border border-slate-200 rounded-lg space-y-1.5">
+                         <p className="text-[11px] font-bold uppercase tracking-widest text-blue-700 mb-1">Organisme assureur</p>
+                         <p className="font-bold text-base">{pay.insuranceProvider}</p>
+                         <p className="text-slate-500">Taux de couverture contractuel : {pay.insuranceCoveragePercentage}%</p>
+                         <p className="text-slate-500">Établissement : {hospitalProfile.name}</p>
+                         <p className="text-slate-500">Caissier déclarant : {pay.cashierId}</p>
+                      </div>
+                   </div>
+
+                   {/* Détail des actes */}
+                   <table className="w-full border border-slate-200 text-sm">
+                      <thead className="bg-slate-50">
+                         <tr className="text-left">
+                            <th className="px-3 py-2 font-semibold border-b border-slate-200">Acte / Prestation</th>
+                            <th className="px-3 py-2 font-semibold border-b border-slate-200 text-right">Montant</th>
+                         </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                         {pay.items.map((item, idx) => (
+                            <tr key={idx}>
+                               <td className="px-3 py-2">{item.name}</td>
+                               <td className="px-3 py-2 text-right font-medium">{formatCurrency(item.amount)}</td>
+                            </tr>
+                         ))}
+                      </tbody>
+                      <tfoot>
+                         <tr className="bg-slate-50 font-semibold">
+                            <td className="px-3 py-2 border-t border-slate-200">Total facturé</td>
+                            <td className="px-3 py-2 border-t border-slate-200 text-right">{formatCurrency(pay.subtotal)}</td>
+                         </tr>
+                         <tr className="bg-blue-50 font-semibold text-blue-800">
+                            <td className="px-3 py-2">Part assurance ({pay.insuranceCoveragePercentage}%) — remboursement demandé</td>
+                            <td className="px-3 py-2 text-right">{formatCurrency(pay.insuranceDeduction)}</td>
+                         </tr>
+                         <tr className="font-semibold">
+                            <td className="px-3 py-2">Part patient (déjà réglée au comptoir)</td>
+                            <td className="px-3 py-2 text-right">{formatCurrency(pay.totalPaid)}</td>
+                         </tr>
+                      </tfoot>
+                   </table>
+
+                   <div className="flex items-start gap-2 text-xs text-slate-500">
+                      <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" />
+                      <p>Déclaration générée informatiquement par {hospitalProfile.name}. Les pièces justificatives (reçu de paiement n° {pay.id}, ordres exécutés) sont disponibles sur demande. Conformément au contrat, le remboursement de la part assurance est attendu directement par l'établissement.</p>
+                   </div>
+                </div>
+                <DialogFooter className="bg-slate-50 p-4 border-t border-slate-100 flex justify-between">
+                   <span className="text-xs text-slate-400 self-center">Signature de l'assuré et cachet de l'établissement lors du dépôt.</span>
+                   <div className="space-x-2">
+                     <Button variant="outline" onClick={() => setShowClaim(null)}>Fermer</Button>
+                     <Button className="bg-blue-700 hover:bg-blue-800" onClick={() => window.print()}>
+                        <FileText className="w-4 h-4 mr-2" />
+                        Imprimer la déclaration
                      </Button>
                    </div>
                 </DialogFooter>

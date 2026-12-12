@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useApp, Patient, Order, generateId, PRICING_CATALOG, OrderType } from '../context/AppContext';
+import { useApp, Patient, Order, generateId, PRICING_CATALOG, OrderType, Appointment, BED_TYPE_LABELS } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -8,7 +8,7 @@ import { Badge } from '../components/ui/Badge';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { useToast } from '../components/Toast';
 import { SuccessCheck } from '../components/SuccessCheck';
-import { UserPlus, CheckCircle2, Users, Search, Activity, UserCog, FlaskConical, Camera, CalendarDays, AlertTriangle } from 'lucide-react';
+import { UserPlus, CheckCircle2, Users, Search, Activity, UserCog, FlaskConical, Camera, CalendarDays, AlertTriangle, CalendarPlus, CalendarCheck, CalendarX, UserX, BedDouble } from 'lucide-react';
 
 /** Examens proposés en accès direct (tarifs = catalogue, jamais inventés). */
 const DIRECT_LAB_TESTS = ['NFS', 'Goutte épaisse', 'Glycémie à jeun', 'Groupage sanguin', 'CRP', 'Transaminases (ASAT/ALAT)', 'Test de grossesse (β-HCG)', 'Sérologie VIH'];
@@ -17,7 +17,7 @@ const DIRECT_IMAGING_EXAMS = ['Radiographie Thorax', 'Échographie Abdominale', 
 type AdmissionMode = 'consultation' | 'exam_direct';
 
 export default function ReceptionPage() {
-  const { patients, addPatient, addOrder, activeModules, architectureMode } = useApp();
+  const { patients, addPatient, addOrder, activeModules, architectureMode, currentUser, appointments, addAppointment, updateAppointment, beds, assignBed, releaseBed } = useApp();
 
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
@@ -38,6 +38,50 @@ export default function ReceptionPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   const [showAllTime, setShowAllTime] = useState(false);
+
+  // ── Fix #8 : agenda des rendez-vous ──
+  const [apptPatientId, setApptPatientId] = useState('');
+  const [apptDate, setApptDate] = useState('');
+  const [apptTime, setApptTime] = useState('');
+  const [apptService, setApptService] = useState('general');
+  const [apptReason, setApptReason] = useState('');
+  const [apptError, setApptError] = useState('');
+
+  const handleCreateAppointment = () => {
+    const patient = patients.find(p => p.id === apptPatientId);
+    if (!patient || !apptDate || !apptTime) {
+      setApptError('Patient, date et heure sont obligatoires.');
+      return;
+    }
+    const appt: Appointment = {
+      id: generateId('RDV'),
+      patientId: patient.id,
+      patientName: patient.name,
+      service: apptService,
+      date: apptDate,
+      time: apptTime,
+      reason: apptReason,
+      status: 'scheduled',
+      createdBy: currentUser?.name || 'Réception',
+    };
+    addAppointment(appt);
+    setApptPatientId(''); setApptDate(''); setApptTime(''); setApptReason('');
+    setApptError('');
+  };
+
+  const upcomingAppointments = [...appointments]
+    .filter(a => a.status === 'scheduled')
+    .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  const pastAppointments = [...appointments]
+    .filter(a => a.status !== 'scheduled')
+    .sort((a, b) => `${b.date}T${b.time}`.localeCompare(`${a.date}T${a.time}`))
+    .slice(0, 10);
+
+  // ── Fix #9 : gestion des lits d'hospitalisation ──
+  const hospitalizedPatients = patients.filter(p => p.status === 'hospitalized');
+  const [bedTargetId, setBedTargetId] = useState('');
+  const [bedPatientId, setBedPatientId] = useState('');
+  const freeBeds = beds.filter(b => b.status === 'free');
 
   // Mode d'admission : consultation (standard) ou accès direct aux examens
   const [admissionMode, setAdmissionMode] = useState<AdmissionMode>('consultation');
@@ -680,6 +724,163 @@ export default function ReceptionPage() {
                     )}
                   </tbody>
                 </table>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Fix #8 : agenda des rendez-vous */}
+          <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+            <CardHeader className="bg-slate-50/80 border-b border-slate-100 pb-4">
+              <CardTitle className="text-lg flex items-center">
+                <CalendarDays className="w-5 h-5 mr-2 text-indigo-500" />
+                Agenda des Rendez-vous
+              </CardTitle>
+              <CardDescription>Planifiez les suivis chroniques, contrôles et CPN — suivi des présences.</CardDescription>
+            </CardHeader>
+            <CardContent className="p-6 space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end p-4 bg-indigo-50/50 rounded-xl border border-indigo-100">
+                <div className="md:col-span-2">
+                  <label htmlFor="appt-patient" className="text-xs font-semibold text-slate-500 block mb-1">Patient *</label>
+                  <select id="appt-patient" value={apptPatientId} onChange={e => setApptPatientId(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+                    <option value="">Sélectionner…</option>
+                    {patients.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="appt-date" className="text-xs font-semibold text-slate-500 block mb-1">Date *</label>
+                  <Input id="appt-date" type="date" value={apptDate} onChange={e => setApptDate(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="appt-time" className="text-xs font-semibold text-slate-500 block mb-1">Heure *</label>
+                  <Input id="appt-time" type="time" value={apptTime} onChange={e => setApptTime(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="appt-service" className="text-xs font-semibold text-slate-500 block mb-1">Service</label>
+                  <select id="appt-service" value={apptService} onChange={e => setApptService(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+                    <option value="general">Médecine Générale</option>
+                    <option value="cardiologie">Cardiologie</option>
+                    <option value="gynecologie">Gynécologie</option>
+                    <option value="pediatrie">Pédiatrie</option>
+                    <option value="chirurgie">Chirurgie</option>
+                  </select>
+                </div>
+                <Button onClick={handleCreateAppointment} className="bg-indigo-600 hover:bg-indigo-700">
+                  <CalendarPlus className="w-4 h-4 mr-2" /> Planifier
+                </Button>
+                <div className="md:col-span-5">
+                  <label htmlFor="appt-reason" className="text-xs font-semibold text-slate-500 block mb-1">Motif</label>
+                  <Input id="appt-reason" value={apptReason} onChange={e => setApptReason(e.target.value)} placeholder="Ex : Contrôle tension mensuel, CPN 3, suivi diabète…" />
+                </div>
+                {apptError && <p className="md:col-span-6 text-xs font-semibold text-red-600">{apptError}</p>}
+              </div>
+
+              {upcomingAppointments.length === 0 ? (
+                <p className="text-sm text-slate-400 italic">Aucun rendez-vous planifié.</p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Rendez-vous à venir ({upcomingAppointments.length})</p>
+                  {upcomingAppointments.map(a => (
+                    <div key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3 bg-white rounded-lg border border-slate-200 shadow-sm text-sm">
+                      <span className="font-bold text-indigo-700 whitespace-nowrap">{new Date(`${a.date}T${a.time}`).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                      <span className="font-semibold text-slate-800">{a.patientName}</span>
+                      <Badge variant="outline" className="capitalize">{a.service}</Badge>
+                      <span className="text-slate-500 text-xs flex-1 min-w-[120px] truncate">{a.reason || '—'}</span>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button type="button" title="Marquer effectué" className="p-1.5 rounded-md text-emerald-600 hover:bg-emerald-50 border border-emerald-200" onClick={() => updateAppointment(a.id, { status: 'done' })}><CalendarCheck className="w-4 h-4" /></button>
+                        <button type="button" title="Patient absent" className="p-1.5 rounded-md text-amber-600 hover:bg-amber-50 border border-amber-200" onClick={() => updateAppointment(a.id, { status: 'missed' })}><UserX className="w-4 h-4" /></button>
+                        <button type="button" title="Annuler" className="p-1.5 rounded-md text-red-500 hover:bg-red-50 border border-red-200" onClick={() => updateAppointment(a.id, { status: 'cancelled' })}><CalendarX className="w-4 h-4" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {pastAppointments.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Historique récent</p>
+                  {pastAppointments.map(a => (
+                    <div key={a.id} className="flex items-center gap-3 p-2 text-xs text-slate-500 border-b border-slate-100 last:border-0">
+                      <span className="whitespace-nowrap">{new Date(`${a.date}T${a.time}`).toLocaleDateString('fr-FR')} {a.time}</span>
+                      <span className="font-medium text-slate-700">{a.patientName}</span>
+                      <span className="flex-1 truncate">{a.reason || '—'}</span>
+                      {a.status === 'done' && <Badge variant="success">Effectué</Badge>}
+                      {a.status === 'missed' && <Badge variant="warning">Absent</Badge>}
+                      {a.status === 'cancelled' && <Badge variant="destructive">Annulé</Badge>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Fix #9 : occupation des lits d'hospitalisation */}
+          <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+            <CardHeader className="bg-slate-50/80 border-b border-slate-100 pb-4">
+              <CardTitle className="text-lg flex items-center">
+                <BedDouble className="w-5 h-5 mr-2 text-cyan-600" />
+                Gestion des Lits — Hospitalisation
+              </CardTitle>
+              <CardDescription>
+                {freeBeds.length}/{beds.length} lits libres — les lits se libèrent automatiquement à la sortie du patient.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-6 space-y-5">
+              {/* Affectation d'un patient hospitalisé */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end p-4 bg-cyan-50/50 rounded-xl border border-cyan-100">
+                <div className="md:col-span-2">
+                  <label htmlFor="bed-patient" className="text-xs font-semibold text-slate-500 block mb-1">Patient hospitalisé ({hospitalizedPatients.length})</label>
+                  <select id="bed-patient" value={bedPatientId} onChange={e => setBedPatientId(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+                    <option value="">Sélectionner…</option>
+                    {hospitalizedPatients.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="bed-target" className="text-xs font-semibold text-slate-500 block mb-1">Lit libre</label>
+                  <select id="bed-target" value={bedTargetId} onChange={e => setBedTargetId(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+                    <option value="">Sélectionner…</option>
+                    {freeBeds.map(b => <option key={b.id} value={b.id}>{b.id} — {b.room} ({BED_TYPE_LABELS[b.type]})</option>)}
+                  </select>
+                </div>
+                <Button
+                  disabled={!bedPatientId || !bedTargetId}
+                  onClick={() => { assignBed(bedTargetId, bedPatientId); setBedPatientId(''); setBedTargetId(''); }}
+                  className="bg-cyan-600 hover:bg-cyan-700 disabled:opacity-40"
+                >
+                  <BedDouble className="w-4 h-4 mr-2" /> Affecter
+                </Button>
+              </div>
+
+              {/* Grille des lits */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {beds.map(b => (
+                  <div
+                    key={b.id}
+                    className={`p-3 rounded-xl border-2 text-sm ${b.status === 'free' ? 'border-emerald-200 bg-emerald-50/60' : 'border-rose-200 bg-rose-50/60'}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800">{b.id}</span>
+                      <span className={`w-2.5 h-2.5 rounded-full ${b.status === 'free' ? 'bg-emerald-500' : 'bg-rose-500 animate-pulse'}`} />
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">{b.room} • {BED_TYPE_LABELS[b.type]}</p>
+                    {b.status === 'occupied' && b.patientName ? (
+                      <div className="mt-2 space-y-1.5">
+                        <p className="text-xs font-semibold text-rose-700 truncate">{b.patientName}</p>
+                        <p className="text-[10px] text-slate-400">Depuis le {b.since ? new Date(b.since).toLocaleDateString('fr-FR') : '—'}</p>
+                        <button
+                          type="button"
+                          className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 border border-slate-200 rounded-md px-2 py-0.5 hover:bg-white transition-colors"
+                          onClick={() => {
+                            if (window.confirm(`Libérer le lit ${b.id} (patient : ${b.patientName}) ?`)) releaseBed(b.id);
+                          }}
+                        >
+                          Libérer
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-xs font-medium text-emerald-700 mt-2">Disponible</p>
+                    )}
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>

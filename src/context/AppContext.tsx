@@ -187,6 +187,60 @@ export interface Consultation {
 
 export type OrderType = 'pharmacy' | 'lab' | 'imagerie' | 'nursing' | 'hospitalization';
 
+/**
+ * Fix #8 : rendez-vous planifiés (suivi chronique, contrôle post-op, CPN…).
+ * Le patient est un dossier existant ; le statut suit le cycle scheduled →
+ * done | missed | cancelled.
+ */
+export interface Appointment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  service: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  reason: string;
+  status: 'scheduled' | 'done' | 'missed' | 'cancelled';
+  createdBy: string;
+}
+
+/**
+ * Fix #9 : gestion des lits d'hospitalisation. Un lit est affecté à un patient
+ * hospitalisé ; il est libéré automatiquement à la sortie (dischargePatient).
+ */
+export interface Bed {
+  id: string;
+  room: string;
+  type: 'lit_standard' | 'lit_gyneco' | 'lit_pediatrie' | 'lit_reanimation';
+  status: 'free' | 'occupied';
+  patientId?: string;
+  patientName?: string;
+  since?: string;
+}
+
+/** Lits par défaut : 4 services, capacité modeste d'un CHU de district. */
+export const DEFAULT_BEDS: Bed[] = [
+  { id: 'LIT-A1', room: 'Salle A1', type: 'lit_standard', status: 'free' },
+  { id: 'LIT-A2', room: 'Salle A1', type: 'lit_standard', status: 'free' },
+  { id: 'LIT-A3', room: 'Salle A2', type: 'lit_standard', status: 'free' },
+  { id: 'LIT-A4', room: 'Salle A2', type: 'lit_standard', status: 'free' },
+  { id: 'LIT-G1', room: 'Maternité M1', type: 'lit_gyneco', status: 'free' },
+  { id: 'LIT-G2', room: 'Maternité M1', type: 'lit_gyneco', status: 'free' },
+  { id: 'LIT-G3', room: 'Maternité M2', type: 'lit_gyneco', status: 'free' },
+  { id: 'LIT-P1', room: 'Pédiatrie P1', type: 'lit_pediatrie', status: 'free' },
+  { id: 'LIT-P2', room: 'Pédiatrie P1', type: 'lit_pediatrie', status: 'free' },
+  { id: 'LIT-P3', room: 'Pédiatrie P2', type: 'lit_pediatrie', status: 'free' },
+  { id: 'LIT-R1', room: 'Réanimation', type: 'lit_reanimation', status: 'free' },
+  { id: 'LIT-R2', room: 'Réanimation', type: 'lit_reanimation', status: 'free' },
+];
+
+export const BED_TYPE_LABELS: Record<Bed['type'], string> = {
+  lit_standard: 'Standard',
+  lit_gyneco: 'Maternité',
+  lit_pediatrie: 'Pédiatrie',
+  lit_reanimation: 'Réanimation',
+};
+
 export interface Order {
   id: string;
   patientId: string;
@@ -360,6 +414,10 @@ interface AppState {
   purchaseOrders: PurchaseOrder[];
   maintenanceQuotes: MaintenanceQuote[];
   payments: Payment[];
+  /** Fix #8 : agenda des rendez-vous. */
+  appointments: Appointment[];
+  /** Fix #9 : lits d'hospitalisation. */
+  beds: Bed[];
   serviceBudgets: ServiceBudgets;
   pharmacyStock: StockItem[];
   hospitalProfile: HospitalProfile;
@@ -391,6 +449,14 @@ interface AppState {
   renewOrder: (id: string) => void;
   /** Fix #15 : fusionne un doublon dans le dossier conservé (historique, ordres, paiements, contacts). */
   mergePatients: (keepId: string, duplicateId: string) => void;
+  /** Fix #8 : crée un rendez-vous dans l'agenda. */
+  addAppointment: (appt: Appointment) => void;
+  /** Fix #8 : met à jour le statut d'un rendez-vous (done / missed / cancelled). */
+  updateAppointment: (id: string, updates: Partial<Appointment>) => void;
+  /** Fix #9 : affecte un patient hospitalisé à un lit libre. */
+  assignBed: (bedId: string, patientId: string) => void;
+  /** Fix #9 : libère un lit occupé (sortie manuelle du service d'hospitalisation). */
+  releaseBed: (bedId: string) => void;
   /** Fix C2 : rembourse un paiement, restaure les ordres et la consultation due. */
   refundPayment: (id: string) => void;
   /** Sérialise toutes les données locales (hospi_*) en JSON horodaté. */
@@ -544,6 +610,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [purchaseOrders, setPurchaseOrders] = useLocalStorage<PurchaseOrder[]>('hospi_purchaseOrders', []);
   const [maintenanceQuotes, setMaintenanceQuotes] = useLocalStorage<MaintenanceQuote[]>('hospi_maintenanceQuotes', []);
   const [payments, setPayments] = useLocalStorage<Payment[]>('hospi_payments', []);
+  // Fix #8 : agenda des rendez-vous
+  const [appointments, setAppointments] = useLocalStorage<Appointment[]>('hospi_appointments', []);
+  // Fix #9 : lits d'hospitalisation
+  const [beds, setBeds] = useLocalStorage<Bed[]>('hospi_beds', DEFAULT_BEDS);
   const [serviceBudgets, setServiceBudgets] = useLocalStorage<ServiceBudgets>('hospi_serviceBudgets', defaultServiceBudgets);
   const [pharmacyStock, setPharmacyStock] = useLocalStorage<StockItem[]>('hospi_pharmacyStock', defaultPharmacyStock);
   const [hospitalProfile, setHospitalProfile] = useLocalStorage<HospitalProfile>('hospi_hospitalProfile', defaultHospitalProfile);
@@ -670,6 +740,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           medicalRecords: [...(p.medicalRecords || []), record],
         }
       : p));
+    // Fix #9 : libérer automatiquement le lit occupé par le patient sortant
+    setBeds(prev => prev.map(b => b.patientId === id
+      ? { ...b, status: 'free' as const, patientId: undefined, patientName: undefined, since: undefined }
+      : b));
   };
 
   // Fix C2 : annulation d'un ordre en attente (jamais un ordre déjà payé ou exécuté).
@@ -773,6 +847,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setConsultations(prev => prev.map(c => c.patientId === duplicateId ? { ...c, patientId: keepId } : c));
     setOrders(prev => prev.map(o => o.patientId === duplicateId ? { ...o, patientId: keepId } : o));
     setPayments(prev => prev.map(p => p.patientId === duplicateId ? { ...p, patientId: keepId } : p));
+  };
+
+  // Fix #8 : agenda des rendez-vous
+  const addAppointment = (appt: Appointment) => setAppointments(prev => [...prev, appt]);
+  const updateAppointment = (id: string, updates: Partial<Appointment>) =>
+    setAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
+
+  // Fix #9 : gestion des lits d'hospitalisation
+  const assignBed = (bedId: string, patientId: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (!patient || patient.status !== 'hospitalized') return;
+    setBeds(prev => prev.map(b => b.id === bedId && b.status === 'free'
+      ? { ...b, status: 'occupied', patientId: patient.id, patientName: patient.name, since: new Date().toISOString() }
+      : b));
+  };
+  const releaseBed = (bedId: string) => {
+    setBeds(prev => prev.map(b => b.id === bedId
+      ? { ...b, status: 'free', patientId: undefined, patientName: undefined, since: undefined }
+      : b));
   };
 
   // Fix C2 : remboursement — restaure les ordres payés, la consultation due,
@@ -887,12 +980,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     currentUser, users, login, logout, registerUser, findUserByName, getUserById,
     deleteAccount, exportBackup, importBackup,
     dischargePatient, cancelOrder, renewOrder, mergePatients, refundPayment,
+    addAppointment, updateAppointment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,
     orders, addOrder, updateOrder, completeOrder,
     purchaseOrders, addPurchaseOrder, updatePurchaseOrder,
     maintenanceQuotes, addMaintenanceQuote, updateMaintenanceQuote,
     payments, addPayment,
+    appointments,
+    beds, assignBed, releaseBed,
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,
@@ -904,6 +1000,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     currentUser, users,
     patients, consultations, orders,
     purchaseOrders, maintenanceQuotes, payments,
+    appointments,
+    beds,
     serviceBudgets, pharmacyStock, hospitalProfile,
   ]);
 

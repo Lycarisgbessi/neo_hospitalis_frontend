@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Sparkline, ParticleCanvas } from '../components/VisualFX';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { Activity, Users, CreditCard, Stethoscope, Store, TestTube, Building2, TrendingUp, Clock, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import { Activity, Users, CreditCard, Stethoscope, Store, TestTube, Building2, TrendingUp, Clock, ArrowUpRight, ArrowDownRight, Bug, Thermometer } from 'lucide-react';
 
 /** Compteur animé (audit Z6) : interpolation cubique vers la valeur cible. */
 function useCountUp(target: number, duration = 850): number {
@@ -53,6 +53,46 @@ export default function GeneralDashboard() {
   const totalPatients = patients.length;
   const totalConsultations = consultations.length;
   const totalRevenue = activePayments.reduce((acc, p) => acc + p.totalPaid, 0);
+
+  // ── Fix #20 : surveillance épidémiologique ─────────────────────────────────
+  const classifyDiagnosis = (text: string): string | null => {
+    const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (/palu|plasm(o|a)dium|goutte epaisse/.test(t)) return 'Paludisme';
+    if (/tuberculose|tbc|bacille de koch/.test(t)) return 'Tuberculose';
+    if (/rougeole/.test(t)) return 'Rougeole';
+    if (/cholera/.test(t)) return 'Choléra';
+    if (/diarrhe/.test(t)) return 'Diarrhée aiguë';
+    if (/hypertension|\bhta\b|tension elevee/.test(t)) return 'Hypertension artérielle';
+    if (/diabete|hyperglycemic/.test(t)) return 'Diabète';
+    if (/pneumonie|infection respiratoire|asthme|bronchite|toux/.test(t)) return 'Infection respiratoire';
+    if (/grossesse|accouchement|cpn|dysmenorr/.test(t)) return 'Suivi obstétrical';
+    if (/paludisme/.test(t)) return 'Paludisme';
+    return null;
+  };
+
+  const epidemiology = React.useMemo(() => {
+    const counters = new Map<string, number>();
+    consultations.forEach(c => {
+      const label = classifyDiagnosis(c.finalDiagnosis || '');
+      if (label) counters.set(label, (counters.get(label) ?? 0) + 1);
+    });
+    const top = [...counters.entries()].sort((a, b) => b[1] - a[1]);
+    const last7 = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(); d.setDate(d.getDate() - (6 - i));
+      const key = d.toISOString().slice(0, 10);
+      return {
+        day: d.toLocaleDateString('fr-FR', { weekday: 'narrow' }),
+        count: consultations.filter(c => dayKey(c.date) === key).length,
+      };
+    });
+    return {
+      top,
+      last7,
+      weeklyTotal: last7.reduce((s, d) => s + d.count, 0),
+      notifiables: ['Paludisme', 'Tuberculose', 'Rougeole', 'Choléra'].map(n => ({ name: n, count: counters.get(n) ?? 0 })),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consultations]);
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('fr-GN', { style: 'currency', currency: 'GNF', maximumFractionDigits: 0 }).format(amount);
@@ -157,7 +197,7 @@ export default function GeneralDashboard() {
           trend={null}
           trendLabel="patients en attente de consultation"
         />
-        <StatCard 
+        <StatCard
           title="Consultations Clôturées (Auj.)"
           value={consultationsToday}
           icon={<Stethoscope className="w-6 h-6 text-blue-700" />}
@@ -165,6 +205,74 @@ export default function GeneralDashboard() {
           trend={consultationsTrend}
         />
       </div>
+
+      {/* Fix #20 : surveillance épidémiologique */}
+      <Card className="border-0 shadow-md ring-1 ring-slate-200">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50">
+          <CardTitle className="text-lg flex items-center">
+            <Bug className="w-5 h-5 mr-2 text-rose-600" />
+            Surveillance Épidémiologique
+          </CardTitle>
+          <p className="text-xs text-slate-400">Classification automatique des diagnostics posés — {epidemiology.weeklyTotal} consultation(s) sur 7 jours.</p>
+        </CardHeader>
+        <CardContent className="p-6 grid lg:grid-cols-3 gap-8">
+          {/* Top diagnostics */}
+          <div className="lg:col-span-2">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-3">Diagnostics les plus fréquents</p>
+            {epidemiology.top.length === 0 ? (
+              <p className="text-sm text-slate-400 italic">Aucun diagnostic classable pour le moment — les consultations clôturées alimentent cette vue.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {epidemiology.top.slice(0, 6).map(([label, count]) => {
+                  const max = epidemiology.top[0][1] || 1;
+                  return (
+                    <div key={label} className="flex items-center gap-3">
+                      <span className="w-52 shrink-0 text-sm font-medium text-slate-700 truncate">{label}</span>
+                      <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-rose-500 to-orange-400 rounded-full transition-all duration-700" style={{ width: `${(count / max) * 100}%` }} />
+                      </div>
+                      <span className="w-10 text-right text-sm font-bold text-slate-800 tabular-nums">{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Maladies notifiables + volume hebdo */}
+          <div className="space-y-5">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-3">Maladies à déclaration obligatoire</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                {epidemiology.notifiables.map(n => (
+                  <div key={n.name} className={`p-3 rounded-xl border text-center ${n.count > 0 ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-slate-50'}`}>
+                    <Thermometer className={`w-4 h-4 mx-auto mb-1 ${n.count > 0 ? 'text-rose-600' : 'text-slate-300'}`} />
+                    <p className={`text-xl font-bold tabular-nums ${n.count > 0 ? 'text-rose-700' : 'text-slate-400'}`}>{n.count}</p>
+                    <p className="text-[10px] font-semibold text-slate-500 leading-tight">{n.name}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-3">Volume hebdomadaire</p>
+              <div className="flex items-end gap-1.5 h-20">
+                {epidemiology.last7.map((d, i) => {
+                  const maxD = Math.max(...epidemiology.last7.map(x => x.count), 1);
+                  return (
+                    <div key={i} className="flex-1 flex flex-col items-center gap-1" title={`${d.count} consultation(s)`}>
+                      <div
+                        className={`w-full rounded-t-md transition-all duration-500 ${i === 6 ? 'bg-indigo-500' : 'bg-indigo-200'}`}
+                        style={{ height: `${Math.max(6, (d.count / maxD) * 100)}%` }}
+                      />
+                      <span className="text-[10px] text-slate-400 uppercase">{d.day}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid lg:grid-cols-2 gap-8">
         <Card className="border-0 shadow-md ring-1 ring-slate-200">

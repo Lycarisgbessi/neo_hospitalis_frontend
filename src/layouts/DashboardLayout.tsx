@@ -1,19 +1,66 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { useApp, hashPassword } from '../context/AppContext';
 import {
   ShieldPlus, LayoutDashboard, Users, CreditCard, Activity, Syringe, Settings, LogOut,
-  TestTube, Crosshair, Store, Baby, Menu, X, ChevronsLeft, ChevronsRight,
+  TestTube, Crosshair, Store, Baby, Menu, X, ChevronsLeft, ChevronsRight, Lock, ShieldAlert,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { AIAssistant } from '../components/AIAssistant';
 import { GlobalPatientSearch } from '../components/GlobalPatientSearch';
 
+/** Fix #24 : délai d'inactivité avant verrouillage de la session (ms). */
+const INACTIVITY_LOCK_MS = 15 * 60 * 1000;
+
 export default function DashboardLayout() {
-  const { currentUser, logout, activeModules, hospitalProfile } = useApp();
+  const { currentUser, logout, activeModules, hospitalProfile, users } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // ── Fix #24 : verrouillage automatique après inactivité ──
+  const [locked, setLocked] = useState(false);
+  const [lockPwd, setLockPwd] = useState('');
+  const [lockError, setLockError] = useState('');
+  const lastActivityRef = useRef(Date.now());
+  const [secondsLeft, setSecondsLeft] = useState(INACTIVITY_LOCK_MS / 1000);
+
+  // Toute interaction repousse le verrouillage
+  useEffect(() => {
+    const bump = () => { lastActivityRef.current = Date.now(); };
+    const events: (keyof WindowEventMap)[] = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
+    events.forEach(ev => window.addEventListener(ev, bump, { passive: true }));
+    return () => events.forEach(ev => window.removeEventListener(ev, bump));
+  }, []);
+
+  // Tick 1 s : met à jour le compte à rebours et déclenche le verrouillage
+  useEffect(() => {
+    const tick = setInterval(() => {
+      const elapsed = Date.now() - lastActivityRef.current;
+      const remaining = Math.max(0, INACTIVITY_LOCK_MS - elapsed);
+      setSecondsLeft(Math.ceil(remaining / 1000));
+      if (remaining === 0 && currentUser) setLocked(true);
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [currentUser]);
+
+  const unlockSession = () => {
+    const account = users.find(u => u.id === currentUser?.id);
+    if (account && hashPassword(lockPwd) === account.passwordHash) {
+      setLocked(false);
+      setLockPwd('');
+      setLockError('');
+      lastActivityRef.current = Date.now();
+    } else {
+      setLockError('Mot de passe incorrect.');
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/auth');
+  };
+
   // Audit espace : sidebar repliable, état persisté
   const [collapsed, setCollapsed] = useState<boolean>(() => window.localStorage.getItem('hospi_sidebarCollapsed') === '1');
   const toggleCollapsed = () => {
@@ -21,11 +68,6 @@ export default function DashboardLayout() {
       window.localStorage.setItem('hospi_sidebarCollapsed', v ? '0' : '1');
       return !v;
     });
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate('/auth');
   };
 
   const getNavItems = () => {
@@ -266,6 +308,59 @@ export default function DashboardLayout() {
         {/* Fix #14 : recherche patient globale disponible depuis toutes les pages (Ctrl+K) */}
         <GlobalPatientSearch />
       </main>
+
+      {/* Fix #24 : session verrouillée après inactivité */}
+      {locked && (
+        <div className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-8 text-center animate-in zoom-in-95 duration-300">
+            <div className="w-16 h-16 rounded-full bg-slate-900 grid place-items-center mx-auto mb-4">
+              <Lock className="w-7 h-7 text-blue-400" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-900">Session verrouillée</h2>
+            <p className="text-sm text-slate-500 mt-1.5">
+              Aucune activité détectée depuis 15 minutes. Saisissez votre mot de passe pour reprendre.
+            </p>
+            <input
+              type="password"
+              value={lockPwd}
+              autoFocus
+              onChange={e => { setLockPwd(e.target.value); setLockError(''); }}
+              onKeyDown={e => { if (e.key === 'Enter') unlockSession(); }}
+              placeholder="Votre mot de passe"
+              className="mt-5 w-full h-11 rounded-xl border border-slate-300 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            {lockError && (
+              <p className="text-sm font-medium text-red-600 mt-2 flex items-center justify-center gap-1.5">
+                <ShieldAlert className="w-4 h-4" /> {lockError}
+              </p>
+            )}
+            <div className="flex gap-2 mt-5">
+              <button
+                onClick={handleLogout}
+                className="flex-1 h-11 rounded-xl border border-slate-200 text-sm font-semibold text-slate-500 hover:bg-slate-50 transition-colors"
+              >
+                Se déconnecter
+              </button>
+              <button
+                onClick={unlockSession}
+                className="flex-1 h-11 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors"
+              >
+                Déverrouiller
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fix #24 : avertissement à moins de 2 min du verrouillage */}
+      {!locked && currentUser && secondsLeft < 120 && (
+        <div className="fixed bottom-5 left-5 z-[100] flex items-center gap-2.5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-300 shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-300">
+          <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+          <p className="text-xs font-semibold text-amber-800">
+            Session verrouillée dans {Math.floor(secondsLeft / 60)} min {secondsLeft % 60} s d'inactivité — bougez la souris pour l'annuler.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
