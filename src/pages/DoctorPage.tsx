@@ -45,7 +45,7 @@ const DICTATION_SCHEMA: Record<string, string> = {
 };
 
 export default function DoctorPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient , startConsultation } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
@@ -248,6 +248,8 @@ export default function DoctorPage() {
     // d'hériter du texte clinique, d'un transfert ou d'une hospitalisation en cours.
     resetClinicalForm();
     setSelectedPatientId(id);
+    // Fix #6 : marquer le patient comme en cours de consultation par ce médecin
+    if (startConsultation) startConsultation(id);
     setIsNewConsultationEnabled(false);
     const p = patients.find(patient => patient.id === id);
     if (p?.status === 'treated') {
@@ -694,11 +696,11 @@ export default function DoctorPage() {
                           </div>
                           <div>
                             <label htmlFor="f-doctorpage-620" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Poids (kg)</label>
-                            <Input id="f-doctorpage-620" value={vitals.weight} onChange={e => setVitals({...vitals, weight: e.target.value})} placeholder="ex: 75" />
+                            <Input id="f-doctorpage-620" value={vitals.weight} onChange={e => setVitals(v => { const nv = { ...v, weight: e.target.value }; const w = parseFloat(nv.weight), h = parseFloat(nv.height); if (w > 0 && h > 0) nv.bmi = (w / Math.pow(h / 100, 2)).toFixed(1); return nv; })} placeholder="ex: 75" />
                           </div>
                           <div>
                             <label htmlFor="f-doctorpage-624" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">Taille (cm)</label>
-                            <Input id="f-doctorpage-624" value={vitals.height} onChange={e => setVitals({...vitals, height: e.target.value})} placeholder="ex: 175" />
+                            <Input id="f-doctorpage-624" value={vitals.height} onChange={e => setVitals(v => { const nv = { ...v, height: e.target.value }; const w = parseFloat(nv.weight), h = parseFloat(nv.height); if (w > 0 && h > 0) nv.bmi = (w / Math.pow(h / 100, 2)).toFixed(1); return nv; })} placeholder="ex: 175" />
                           </div>
                           <div>
                             <label htmlFor="f-doctorpage-628" className="text-xs font-semibold uppercase text-slate-500 mb-1.5 block">IMC</label>

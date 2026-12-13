@@ -443,7 +443,7 @@ interface AppState {
   /** Fix #6 : marque le patient comme en cours de consultation par le médecin connecté. */
   startConsultation: (patientId: string) => void;
   /** Fix #19 : changement de mot de passe par l'utilisateur connecté. */
-  changePassword: (userId: string, oldPwd: string, newPwd: string) => void;
+  changePassword: (userId: string, oldPwd: string, newPwd: string) => boolean;
   /** Fix C1 : sortie d'hospitalisation — status treated + entrée de séjour au dossier. */
   dischargePatient: (id: string, note?: string) => void;
   /** Fix C2 : annule un ordre en attente (traçabilité au dossier si patient lié). */
@@ -1004,16 +1004,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
   // Fix #6 : marque le patient en cours de consultation (statut 'consultation')
   const startConsultation = (patientId: string) => {
+    // Fix #6 : marque le patient « en consultation » par ce médecin — sans jamais
+    // écraser un statut plus avancé (hospitalisé, traité, exam direct…).
+    const p = patients.find(x => x.id === patientId);
+    if (!p || p.status !== 'waiting_consultation') return;
     updatePatient(patientId, { status: 'consultation', assignedDoctorId: currentUser?.id });
   };
   // Fix #19 : changement de mot de passe par l'utilisateur connecté
-  const changePassword = (userId: string, oldPwd: string, newPwd: string) => {
-    if (newPwd.length < 4) throw new Error('Le nouveau mot de passe doit contenir au moins 4 caractères.');
-    setUsers(prev => prev.map(u => {
-      if (u.id !== userId) return u;
-      if (u.passwordHash !== hashPassword(oldPwd)) throw new Error('Mot de passe actuel incorrect.');
-      return { ...u, passwordHash: hashPassword(newPwd) };
-    }));
+  const changePassword = (userId: string, oldPwd: string, newPwd: string): boolean => {
+    // Validation hors updater (une erreur jetée dans setUsers surviendrait pendant
+    // la phase d'update React) ; retourne false si l'ancien mot de passe est faux.
+    if (newPwd.length < 4) return false;
+    const target = users.find(u => u.id === userId);
+    if (!target || target.passwordHash !== hashPassword(oldPwd)) return false;
+    setUsers(prev => prev.map(u => u.id === userId ? { ...u, passwordHash: hashPassword(newPwd) } : u));
+    return true;
   };
   const addPurchaseOrder = (po: PurchaseOrder) => setPurchaseOrders(prev => [...prev, po]);
   const updatePurchaseOrder = (id: string, updates: Partial<PurchaseOrder>) => setPurchaseOrders(prev => prev.map(po => po.id === id ? { ...po, ...updates } : po));

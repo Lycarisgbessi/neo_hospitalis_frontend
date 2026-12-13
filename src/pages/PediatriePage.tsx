@@ -90,7 +90,7 @@ const PED_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function PediatriePage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient , startConsultation } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -313,6 +313,8 @@ export default function PediatriePage() {
     // Audit R1 : purge complète avant d'ouvrir un autre dossier
     resetForms();
     setSelectedPatientId(id);
+    // Fix #6 : marquer le patient comme en cours de consultation par ce médecin
+    if (startConsultation) startConsultation(id);
     setIsNewConsultationEnabled(false);
     const p = patients.find(patient => patient.id === id);
     if (p?.status === 'treated') {

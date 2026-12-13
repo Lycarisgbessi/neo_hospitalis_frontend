@@ -96,7 +96,7 @@
 | SC-041 | Généraliste voit tout | Médecin service general → `/gyneco` + `/pediatrie` | Files visibles (polyvalence) | ____ | ☐ |
 | SC-042 | Sage-femme | Login sage_femme → `/gyneco` | Accès « Maternité (DPU) », file visible | ____ | ☐ |
 | SC-043 | Module désactivé | Désactiver Laboratoire → URL `/labo` même super admin | Redirection `/` | ____ | ☐ |
-| SC-044 | Menu par rôle | Connecter chaque rôle et compter les entrées | super_admin:13 · réceptionniste:2 · caissier:2 · médecin:2-4 · infirmier:2 · pharmacien:1 · labo:1 · imagerie:1 · finance:3 | ____ | ☐ |
+| SC-044 | Menu par rôle | Connecter chaque rôle et compter les entrées | super_admin:**12** · réceptionniste:2 · caissier:2 · médecin:2-4 · infirmier:2 · pharmacien:1 · labo:1 · imagerie:1 · finance:3 | ____ | ☐ |
 
 ---
 
@@ -107,15 +107,15 @@
 | SC-045 | Admission standard complète | Identité + service Général → Enregistrer | Écran succès ; `waiting_payment` ; visible dans la liste du jour | ____ | ☐ |
 | SC-046 | Champs requis vides | Soumettre sans nom ni âge | Bloqué (validation HTML5) | ____ | ☐ |
 | SC-047 | Âge 0 (nouveau-né) | Âge = 0 | Accepté | ____ | ☐ |
-| SC-048 | Âge hors borne | Âge = 150 | Écrêté à 120 | ____ | ☐ |
-| SC-049 | Âge négatif | Âge = -5 | Écrêté à 0 | ____ | ☐ |
+| SC-048 | Âge hors borne | Âge = 150 | **Soumission bloquée par la validation HTML5 (max=120)** ; le clamp applicatif reste un second filet | ____ | ☐ |
+| SC-049 | Âge négatif | Âge = -5 | **Soumission bloquée par la validation HTML5 (min=0)** | ____ | ☐ |
 | SC-050 | Genre | Créer une patiente (F) | Genre persisté, affiché « Féminin » | ____ | ☐ |
 | SC-051 | Champs secondaires | Père, mère, quartier, ville, groupe sanguin, accompagnateur | Persistés, visibles dans la fiche recherche globale | ____ | ☐ |
 | SC-052 | Doublon — annuler | 2ᵉ admission même nom+âge → Annuler | Aucun dossier créé | ____ | ☐ |
 | SC-053 | Doublon — créer quand même | Confirmer | Dossier créé (2 IDs distincts) | ____ | ☐ |
 | SC-054 | Examen direct sans acte | Mode exam direct, 0 case → Enregistrer | Toast « Sélectionnez au moins un examen » ; rien créé | ____ | ☐ |
 | SC-055 | Examen direct NFS+Glycémie | 2 analyses + prescripteur | Dossier `exam_direct` ; **1 ordre labo groupé** 100 000 FG (tarif par bon) ; pas de frais consultation | ____ | ☐ |
-| SC-056 | Examen direct 2 imageries | 2 échographies | 2 ordres distincts, chacun au tarif catalogue imagerie (250 000 FG) | ____ | ☐ |
+| SC-056 | Examen direct 2 imageries | 3 libellés Échographie cochés | **1 ordre PAR examen coché** au tarif catalogue (250 000 FG chacun) | ____ | ☐ |
 | SC-057 | Prescripteur externe personnalisé | Saisir « Dr Keita cabinet Kipé » | Enregistré ; affiché dans la liste et le dossier | ____ | ☐ |
 | SC-058 | Prescripteur par défaut | Laisser vide | « Prescription externe » par défaut | ____ | ☐ |
 | SC-059 | Triage gynéco complet | Motif, situation « Grossesse en cours », G/P, âge gestationnel | Tout enregistré dans `gynecoTriage` | ____ | ☐ |
@@ -218,7 +218,7 @@
 | SC-142 | Clôture simple | Diagnostic → Clôturer | Patient `treated` ; états purgés ; consultation au dossier | ____ | ☐ |
 | SC-143 | Clôture transfert | Orientation cardiologie → Transférer & Clôturer | `waiting_payment` + `consultationFeePaid false` + `targetService cardiologie` | ____ | ☐ |
 | SC-144 | Transfert même service | Orienter vers le service du médecin | Ignoré (pas de boucle) — clôture simple | ____ | ☐ |
-| SC-145 | Options de transfert | Ouvrir le sélecteur | Module actif uniquement ; service courant exclu | ____ | ☐ |
+| SC-145 | Options de transfert | Ouvrir le sélecteur | Modules actifs proposés ; le module courant est exclu ; « Médecine Générale » toujours proposée | ____ | ☐ |
 | SC-146 | Hospitalisation | Cocher « Hospitaliser » → Hospitaliser & Clôturer | `hospitalized` + `hospitalizedAt` **horodaté** | ____ | ☐ |
 | SC-147 | Affectation lit | Réception → Gestion des Lits → patient + lit libre | Lit `occupied` avec nom, date « Depuis le … » | ____ | ☐ |
 | SC-148 | Libération manuelle | « Libérer » sur un lit occupé | Confirm ; lit `free` | ____ | ☐ |
@@ -318,7 +318,7 @@
 | SC-214 | Ordonnance renouvelée | Après SC-140 | Visible dans la file pharmacie avec « [Renouvellement] » | ____ | ☐ |
 | SC-215 | Détails multi-lignes | Ordonnance 3 médicaments | Détail complet lisible | ____ | ☐ |
 | SC-216 | Cancelled invisibles | Ordonnance annulée | Absente de la file | ____ | ☐ |
-| SC-217 | Catalogue 26 médicaments | Vérifier la liste | 26 entrées avec catégorie + prix unitaire | ____ | ☐ |
+| SC-217 | Catalogue médicaments | Vérifier la liste | **25 médicaments** au catalogue (prix + catégorie) ; stock par défaut = 8 articles | ____ | ☐ |
 | SC-218 | Exécuté badge | Ordre délivré vu côté médecin | Badge « Exécuté ✓ » | ____ | ☐ |
 
 ---

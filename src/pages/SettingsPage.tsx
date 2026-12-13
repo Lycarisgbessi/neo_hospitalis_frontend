@@ -23,11 +23,29 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
   const [profileDraft, setProfileDraft] = useState<HospitalProfile>(hospitalProfile);
+  // Sécurité du compte : changement de mot de passe par l'utilisateur connecté
+  const [pwdOld, setPwdOld] = useState('');
+  const [pwdNew, setPwdNew] = useState('');
+  const [pwdConfirm, setPwdConfirm] = useState('');
+  const [pwdError, setPwdError] = useState('');
+
+  const handleChangePassword = () => {
+    if (pwdNew.length < 4) { setPwdError('Le nouveau mot de passe doit faire au moins 4 caractères.'); return; }
+    if (pwdNew !== pwdConfirm) { setPwdError('La confirmation ne correspond pas au nouveau mot de passe.'); return; }
+    if (!currentUser) return;
+    const ok = changePassword(currentUser.id, pwdOld, pwdNew);
+    if (ok === false) {
+      setPwdError('L\'ancien mot de passe est incorrect.');
+      return;
+    }
+    setPwdOld(''); setPwdNew(''); setPwdConfirm(''); setPwdError('');
+    toast.success('Mot de passe modifié avec succès.');
+  };
 
   // ── Gestion des comptes (fix A1) ──
   const [showAddAccount, setShowAddAccount] = useState(false);
@@ -325,6 +343,37 @@ export default function SettingsPage() {
           <Button onClick={() => setShowAddAccount(true)} className="bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110">
             <UserPlus className="w-4 h-4 mr-2" /> Ajouter un compte
           </Button>
+        </CardContent>
+      </Card>
+
+      {/* Sécurité du compte : changement de mot de passe par l'utilisateur connecté */}
+      <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+        <CardHeader className="bg-slate-50/50 border-b border-slate-100">
+          <CardTitle className="text-lg flex items-center">
+            <ShieldCheck className="w-5 h-5 mr-2 text-emerald-600" />
+            Mon mot de passe
+          </CardTitle>
+          <CardDescription>
+            Connecté en tant que <strong>{currentUser?.name}</strong> — modifiez votre mot de passe personnel.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-6 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+          <div>
+            <label htmlFor="pwd-old" className="text-xs font-semibold text-slate-500 block mb-1">Mot de passe actuel *</label>
+            <Input id="pwd-old" type="password" value={pwdOld} onChange={e => { setPwdOld(e.target.value); setPwdError(''); }} />
+          </div>
+          <div>
+            <label htmlFor="pwd-new" className="text-xs font-semibold text-slate-500 block mb-1">Nouveau mot de passe *</label>
+            <Input id="pwd-new" type="password" value={pwdNew} onChange={e => { setPwdNew(e.target.value); setPwdError(''); }} />
+          </div>
+          <div>
+            <label htmlFor="pwd-confirm" className="text-xs font-semibold text-slate-500 block mb-1">Confirmation *</label>
+            <Input id="pwd-confirm" type="password" value={pwdConfirm} onChange={e => { setPwdConfirm(e.target.value); setPwdError(''); }} />
+          </div>
+          <Button onClick={handleChangePassword} className="bg-emerald-600 hover:bg-emerald-700" disabled={!pwdOld || !pwdNew || !pwdConfirm}>
+            <ShieldCheck className="w-4 h-4 mr-2" /> Modifier
+          </Button>
+          {pwdError && <p className="md:col-span-4 text-xs font-semibold text-red-600">{pwdError}</p>}
         </CardContent>
       </Card>
 
