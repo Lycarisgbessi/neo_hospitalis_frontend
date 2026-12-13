@@ -95,6 +95,7 @@ export default function DashboardLayout() {
       if (activeModules.gynecologie) items.push({ path: '/gyneco', label: 'Gynécologie', icon: Baby });
       if (activeModules.pediatrie) items.push({ path: '/pediatrie', label: 'Pédiatrie', icon: Baby });
       items.push({ path: '/infirmier', label: 'Infirmier', icon: Syringe });
+      items.push({ path: '/bloc', label: 'Bloc Opératoire', icon: Syringe });
       if (activeModules.pharmacie) items.push({ path: '/pharmacie', label: 'Pharmacie', icon: Store });
       if (activeModules.laboratoire) items.push({ path: '/labo', label: 'Laboratoire', icon: TestTube });
       if (activeModules.imagerie) items.push({ path: '/imagerie', label: 'Imagerie', icon: Crosshair });
@@ -113,6 +114,8 @@ export default function DashboardLayout() {
       } else if (currentUser.service === 'pediatrie') {
         items.push({ path: '/pediatrie', label: 'Pédiatrie', icon: Baby });
         items.push({ path: '/doctor', label: 'Consult. Générales', icon: Activity });
+      } else if (currentUser.service === 'gynecologie') {
+        items.push({ path: '/bloc', label: 'Bloc Opératoire', icon: Syringe });
       } else {
         items.push({ path: '/doctor', label: 'Consultations', icon: Activity });
         if (activeModules.gynecologie) items.push({ path: '/gyneco', label: 'Gynéco-Obstétrique', icon: Users });

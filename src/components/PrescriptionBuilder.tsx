@@ -232,7 +232,7 @@ export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, pati
           {type === 'lab' && (
              <div className="space-y-6">
                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                 {['NFS', 'Groupage sanguin', 'Glycémie à jeun', 'Créatininémie', 'Transaminases (ASAT/ALAT)', 'Ionogramme sanguin', 'CRP', 'VS', 'Test de Grossesse (B-HCG)', 'Goutte épaisse'].map(test => (
+                 {['NFS', 'Groupage sanguin', 'Glycémie à jeun', 'Créatininémie', 'Transaminases (ASAT/ALAT)', 'Ionogramme sanguin', 'CRP', 'VS', 'Test de Grossesse (B-HCG)', 'Goutte épaisse', 'TPHA/VDRL (Syphilis)', 'Sérologie VIH', 'Frottis cervico-vaginal', 'ECBU', 'Bandette urinaire (protéines/glucose)', 'Bilirubine néonatale', 'Test de Coombs indirect'].map(test => (
                    <label key={test} className={`flex items-center p-4 border rounded-xl cursor-pointer transition-colors ${labTests.includes(test) ? 'border-violet-500 bg-violet-50 ring-1 ring-violet-500' : 'border-slate-200 bg-white hover:border-violet-300'}`}>
                      <input type="checkbox" className="mr-3 w-4 h-4 text-violet-600 focus:ring-violet-500 rounded" checked={labTests.includes(test)} onChange={() => setLabTests(prev => prev.includes(test) ? prev.filter(t => t !== test) : [...prev, test])} />
                      <span className={`text-sm font-medium ${labTests.includes(test) ? 'text-violet-900' : 'text-slate-700'}`}>{test}</span>

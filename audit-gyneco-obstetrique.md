@@ -464,10 +464,10 @@
 | 🔴 Critique | Lien automatique mère ↔ nouveau-né (linkedPatientId) | SC 159, G-222, G-224 |
 | 🔴 Critique | Statut « décès maternel / mort-né » + certificats | SC 133, G-166 |
 | 🟠 Majeur | Alertes cliniques : BCF < 110, TA ≥ 140/90, protéinurie, HPP, poids naissance < 2 500 g, utérus cicatriciel + travail | SC 057, G-080, G-060, G-155, G-151, G-124 |
-| 🟠 Majeur | Partogramme graphique OMS (dilatation dans le temps) | G-144 |
-| 🟠 Majeur | Calendrier VAT de la femme enceinte (comme le PEV enfant) | G-063 |
+| ✅ CORRIGÉ | Partogramme OMS graphique (SVG, ligne d'alerte progression < 1 cm/h) | G-144 |
+| ✅ CORRIGÉ | Calendrier VAT 1→5 cliquable au dossier maternel (immunité à vie après 5 doses) | G-063 |
 | 🟠 Majeur | Forfaits obstétricaux (CPN, accouchement VB, césarienne) + paiement différé urgences | SC 169, G-130, G-293 |
-| 🟠 Majeur | Calcul automatique DPA depuis la DDR (+280 j) | G-053 |
+| ✅ CORRIGÉ | Calcul automatique DPA (+280 j) et SA depuis la DDR | G-053 |
 | 🟡 Mineur | Champs marital / épisiotomie / notification du partenaire / courbe thermique / Frottis & TPHA au labo | SC 031, G-157, G-262, G-267, G-258, G-274 |
 | 🟡 Mineur | Page bloc opératoire + compte-rendu opératoire imprimable | SC 176, G-177, G-183 |
 

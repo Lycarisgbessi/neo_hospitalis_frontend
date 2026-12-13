@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useApp, Consultation, Order, generateId, PRICING_CATALOG } from '../context/AppContext';
+import { useApp, Consultation, Order, Patient, generateId, PRICING_CATALOG } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -10,10 +10,12 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs'
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
+import { computeCpnAlerts, computeAccouchementAlerts, computeDpaFromDdr, computeSaFromDdr, buildPartogramme, checkPartogrammeAlert, nextVatDose, VAT_CALENDAR } from '../lib/maternite';
+import { OBSTETRIC_PACKAGES } from '../context/AppContext';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
-import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, Baby, Users, AlertCircle, History, Mic, X, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, Baby, Users, AlertCircle, History, Mic, X, ShieldAlert, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 /** Champs communs à toutes les consultations gynéco-obstétricales. */
 const GYNECO_COMMON: Record<string, string> = {
@@ -92,7 +94,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient , startConsultation } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -182,13 +184,69 @@ export default function GynecoPage() {
   const [cpn, setCpn] = useState({ typeCpn: 'CPN 1', ddr: '', dpa: '', sa: '', hu: '', presentation: '', bcf: '', maf: '', oedemes: '', proteinesUrine: '', anemie: '', vaccins: '', supplementation: '', conseils: '', echo: '' });
   
   // Accouchement State
-  const [accouchement, setAccouchement] = useState({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '' });
+  const [accouchement, setAccouchement] = useState({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '', episiotomie: '', dechirure: '' });
+  // Audit GO : création du dossier nouveau-né lié
+  const [newbornName, setNewbornName] = useState('');
+  const [newbornGender, setNewbornGender] = useState<'M' | 'F'>('M');
+
+  // Audit GO : création du dossier du nouveau-né, LIÉ à la mère (linkedPatientId + childrenIds)
+  const createBabyRecord = () => {
+    if (!selectedPatient) return;
+    const name = newbornName.trim() || `Bébé de ${selectedPatient.name}`;
+    const baby: Patient = {
+      id: generateId(`PAT-${new Date().getFullYear()}`),
+      name,
+      age: 0,
+      gender: newbornGender,
+      arrivalTime: accouchement.dateNaissance || new Date().toISOString(),
+      status: 'waiting_payment',
+      targetService: 'pediatrie',
+      consultationFeePaid: false,
+      admissionType: 'consultation',
+      linkedPatientId: selectedPatient.id,
+      history: [],
+    };
+    addPatient(baby);
+    updatePatient(selectedPatient.id, {
+      childrenIds: [...(selectedPatient.childrenIds || []), baby.id],
+    });
+    setNewbornName('');
+  };
   
   // PF State
   const [pf, setPf] = useState({ desirDEnfant: '', methodeAnterieure: '', methodeChoisie: '', prescriptions: '' });
   
   // Post-Partum State
   const [postpartum, setPostpartum] = useState({ involution: '', lochies: '', cicatrice: '', perinee: '', allaitement: '', contraception: '' });
+  // Audit GO : alertes cliniques obstétricales temps réel (CPN/suivi + accouchement)
+  const cpnAlerts = useMemo(() => computeCpnAlerts({
+    bcf: cpn.bcf,
+    proteinesUrine: cpn.proteinesUrine,
+    oedemes: cpn.oedemes,
+    maf: cpn.maf,
+    tension: vitals.bloodPressure,
+  }), [cpn.bcf, cpn.proteinesUrine, cpn.oedemes, cpn.maf, vitals.bloodPressure]);
+
+  const accouchementAlerts = useMemo(() => computeAccouchementAlerts({
+    dilatation: accouchement.dilatation,
+    apgar: accouchement.apgar,
+    poidsNouveauNe: accouchement.poidsNouveauNe,
+    delivrance: accouchement.delivrance,
+    membranes: accouchement.membranes,
+    atcdChirurgicaux: historyCards.surgical ?? '',
+  }), [accouchement.dilatation, accouchement.apgar, accouchement.poidsNouveauNe, accouchement.delivrance, accouchement.membranes, historyCards.surgical]);
+
+  // Audit GO : partogramme OMS — points de dilatation de toutes les consultations d'accouchement
+  const partogramme = useMemo(() => {
+    if (!selectedPatient) return { points: [], alert: null };
+    const cons = (selectedPatient.history || [])
+      .map(id => consultations.find(c => c.id === id))
+      .filter(c => c?.specialtyType === 'accouchement')
+      .map(c => ({ date: c!.date, specialtyData: c!.specialtyData }));
+    const points = buildPartogramme(cons);
+    return { points, alert: checkPartogrammeAlert(points) };
+  }, [selectedPatient, consultations]);
+
 
   // Modals & Transfer state
   const [orderType, setOrderType] = useState<'pharmacy' | 'lab' | 'imagerie' | 'nursing' | null>(null);
@@ -375,6 +433,23 @@ export default function GynecoPage() {
     };
 
     addConsultation(newConsultation);
+
+    // Audit GO : forfait obstétrique à la clôture d'un accouchement (VB ou césarienne)
+    if (consultType === 'accouchement') {
+      const mode = (accouchement.mode || '').toLowerCase();
+      const isCesarean = mode.includes('césarienne') || mode.includes('cesarienne');
+      const pkg = isCesarean ? OBSTETRIC_PACKAGES.cesarienne : OBSTETRIC_PACKAGES.accouchementVb;
+      addOrder({
+        id: generateId('ORD'),
+        patientId: selectedPatientId,
+        type: 'forfait',
+        details: pkg.label,
+        fee: pkg.fee,
+        status: 'pending',
+        date: new Date().toISOString(),
+        prescribedBy: currentUser?.name || 'Maternité',
+      });
+    }
     
     updatePatient(selectedPatientId, {
       // Hospitalisation prioritaire ; sinon transfert → retour à la caisse
@@ -401,7 +476,7 @@ export default function GynecoPage() {
     setFinalDiagnosis('');
     setGyneco({ douleurs: '', saignements: '', pertes: '', demangeaisons: '', troublesCycle: '', speculum: '', tv: '', mammaire: '', frottis: '', echo: '', biopsie: '' });
     setCpn({ typeCpn: 'CPN 1', ddr: '', dpa: '', sa: '', hu: '', presentation: '', bcf: '', maf: '', oedemes: '', proteinesUrine: '', anemie: '', vaccins: '', supplementation: '', conseils: '', echo: '' });
-    setAccouchement({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '' });
+    setAccouchement({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '', episiotomie: '', dechirure: '' });
     setPf({ desirDEnfant: '', methodeAnterieure: '', methodeChoisie: '', prescriptions: '' });
     setPostpartum({ involution: '', lochies: '', cicatrice: '', perinee: '', allaitement: '', contraception: '' });
     // Audit R1 : purge également orientation/hospitalisation/dictée pour
@@ -558,6 +633,27 @@ export default function GynecoPage() {
                         }}
                       >
                         <CheckCircle2 className="w-4 h-4 mr-1.5" /> Sortir de l'hôpital
+                      </Button>
+                    )}
+                    {/* Audit GO : déclaration de décès (maternel / mort-né) */}
+                    {selectedPatient.status !== 'deceased' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-xl border-slate-400 text-slate-700 hover:bg-slate-100"
+                        onClick={() => {
+                          const type = window.prompt("Type de décès — saisir exactement : maternel, mort-ne, ou autre", "maternel");
+                          if (!type) return;
+                          const norm = type.trim().toLowerCase();
+                          if (!['maternel', 'mort-ne', 'autre'].includes(norm)) { window.alert("Type invalide : maternel, mort-ne ou autre."); return; }
+                          const note = window.prompt("Note / cause (optionnel) :", "");
+                          if (window.confirm("Déclarer le décès de " + selectedPatient.name + " (" + norm + ") ? Action tracée au dossier.")) {
+                            declareDeath(selectedPatient.id, norm as 'maternel' | 'mort-ne' | 'autre', note ?? undefined);
+                          }
+                        }}
+                      >
+                        <AlertTriangle className="w-4 h-4 mr-1.5" /> Déclarer le décès
                       </Button>
                     )}
                 </div>
@@ -798,8 +894,9 @@ export default function GynecoPage() {
                                )}
 
                                <div className="grid grid-cols-2 gap-3">
-                                  <div><label htmlFor="f-gynecopage-796" className="text-xs font-semibold text-slate-500 block mb-1">DDR</label><Input type="date" value={cpn.ddr} onChange={e=>setCpn({...cpn, ddr: e.target.value})} className="bg-white"/></div>
-                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">SA Actuel</label><Input id="f-gynecopage-796" value={cpn.sa} onChange={e=>setCpn({...cpn, sa: e.target.value})} placeholder="ex: 24 SA" className="bg-white"/></div>
+                                  <div><label htmlFor="f-gynecopage-796" className="text-xs font-semibold text-slate-500 block mb-1">DDR</label><Input type="date" value={cpn.ddr} onChange={e=>{ const ddr=e.target.value; const dpa=computeDpaFromDdr(ddr); const sa=computeSaFromDdr(ddr); setCpn(c=>({...c, ddr, dpa: dpa ?? c.dpa, sa: sa ?? c.sa })); }} className="bg-white"/></div>
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">DPA (auto)</label><Input type="date" value={cpn.dpa} onChange={e=>setCpn({...cpn, dpa: e.target.value})} className="bg-white"/></div>
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">SA Actuel (auto)</label><Input id="f-gynecopage-796" value={cpn.sa} onChange={e=>setCpn({...cpn, sa: e.target.value})} placeholder="ex: 24 SA" className="bg-white"/></div>
                                </div>
 
                                <div className="grid grid-cols-3 gap-3">
@@ -817,6 +914,47 @@ export default function GynecoPage() {
                                     <div><label className="text-xs font-semibold text-slate-500 block mb-1">Œdèmes</label><Input id="f-gynecopage-811" value={cpn.oedemes} onChange={e=>setCpn({...cpn, oedemes: e.target.value})} className="bg-white"/></div>
                                   </div>
                                   <div className="mt-3"><label className="text-xs font-semibold text-slate-500 block mb-1">Compte-rendu Écho</label><Textarea value={cpn.echo} onChange={e=>setCpn({...cpn, echo: e.target.value})} className="min-h-[60px] bg-white"/></div>
+                               </div>
+
+                               {/* Audit GO : alertes cliniques obstétricales temps réel */}
+                               {cpnAlerts.length > 0 && (
+                                 <div className="p-4 bg-red-50 border-2 border-red-300 rounded-xl space-y-1.5 animate-in fade-in duration-200">
+                                   <p className="font-bold text-red-800 text-sm flex items-center"><AlertTriangle className="w-4 h-4 mr-2"/>Alertes obstétricales</p>
+                                   {cpnAlerts.map((a, i) => (
+                                     <p key={i} className={`text-sm font-semibold ${a.level === 'critical' ? 'text-red-700' : 'text-amber-700'}`}>{a.message}</p>
+                                   ))}
+                                 </div>
+                               )}
+
+                               {/* Audit GO : calendrier VAT de la femme enceinte */}
+                               <div className="p-4 bg-white rounded-lg border border-purple-200 space-y-2">
+                                 <h4 className="text-sm font-bold text-purple-900 flex items-center"><Syringe className="w-4 h-4 mr-2"/>Calendrier VAT (vaccin antitétanique)</h4>
+                                 <div className="flex flex-wrap gap-2">
+                                   {VAT_CALENDAR.map(v => {
+                                     const done = (selectedPatient?.vatDoses || []).some(d => d.dose === v.dose);
+                                     return (
+                                       <button key={v.dose} type="button"
+                                         onClick={() => {
+                                           if (!selectedPatient || !updatePatient) return;
+                                           const doses = (selectedPatient.vatDoses || []).some(d => d.dose === v.dose)
+                                             ? (selectedPatient.vatDoses || []).filter(d => d.dose !== v.dose)
+                                             : [...(selectedPatient.vatDoses || []), { dose: v.dose, date: new Date().toISOString().slice(0,10) }];
+                                           updatePatient(selectedPatient.id, { vatDoses: doses });
+                                         }}
+                                         className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors ${done ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'}`}
+                                         title={v.label}>
+                                         {v.dose}{done ? ' ✓' : ''}
+                                       </button>
+                                     );
+                                   })}
+                                 </div>
+                                 <p className="text-xs text-slate-500">
+                                   {(selectedPatient?.vatDoses || []).length === 0
+                                     ? 'Prochaine dose : VAT 1 dès ce contact'
+                                     : nextVatDose(selectedPatient?.vatDoses).complete
+                                       ? '✓ Carnet complet (5 doses) — immunité à vie'
+                                       : `Prochaine dose : ${nextVatDose(selectedPatient?.vatDoses).next}`}
+                                 </p>
                                </div>
                             </div>
                           )}
@@ -850,6 +988,70 @@ export default function GynecoPage() {
                                </div>
 
                                <div><label className="text-xs font-semibold text-slate-500 block mb-1">Délivrance / Suites</label><Textarea value={accouchement.delivrance} onChange={e=>setAccouchement({...accouchement, delivrance: e.target.value})} placeholder="Complication, hémorragie..." className="min-h-[60px] bg-white"/></div>
+
+                               {/* Audit GO : épisiotomie / déchirure / périnée */}
+                               <div className="grid grid-cols-2 gap-3">
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Épisiotomie</label>
+                                    <select value={accouchement.episiotomie} onChange={e=>setAccouchement({...accouchement, episiotomie: e.target.value})} className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm">
+                                      <option></option><option>Non</option><option>Oui — médio-latérale</option><option>Oui — médiane</option>
+                                    </select>
+                                  </div>
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Déchirure</label>
+                                    <select value={accouchement.dechirure} onChange={e=>setAccouchement({...accouchement, dechirure: e.target.value})} className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-sm">
+                                      <option></option><option>Non</option><option>1er degré</option><option>2e degré</option><option>3e degré</option><option>4e degré</option>
+                                    </select>
+                                  </div>
+                               </div>
+
+                               {/* Audit GO : alertes cliniques accouchement */}
+                               {accouchementAlerts.length > 0 && (
+                                 <div className="p-4 bg-red-50 border-2 border-red-300 rounded-xl space-y-1.5 animate-in fade-in duration-200">
+                                   <p className="font-bold text-red-800 text-sm flex items-center"><AlertTriangle className="w-4 h-4 mr-2"/>Alertes — salle de naissance</p>
+                                   {accouchementAlerts.map((a, i) => (
+                                     <p key={i} className={`text-sm font-semibold ${a.level === 'critical' ? 'text-red-700' : 'text-amber-700'}`}>{a.message}</p>
+                                   ))}
+                                 </div>
+                               )}
+
+                               {/* Audit GO : partogramme OMS graphique */}
+                               {partogramme.points.length > 0 && (
+                                 <div className="p-4 bg-white rounded-lg border border-indigo-200 space-y-2">
+                                   <h4 className="text-sm font-bold text-indigo-900">Partogramme OMS — dilatation dans le temps</h4>
+                                   <svg viewBox="0 0 320 140" className="w-full h-36">
+                                     {[0,2,4,6,8,10].map(d => (
+                                       <g key={d}>
+                                         <line x1="30" y1={130 - d*12} x2="310" y2={130 - d*12} stroke="#e2e8f0" strokeWidth="1"/>
+                                         <text x="22" y={133 - d*12} fontSize="9" fill="#64748b">{d}</text>
+                                       </g>
+                                     ))}
+                                     <text x="8" y="80" fontSize="9" fill="#475569" transform="rotate(-90 12 80)">Dilat. (cm)</text>
+                                     <polyline fill="none" stroke="#4f46e5" strokeWidth="2.5" points={partogramme.points.map((p, i) => `${30 + (i / Math.max(partogramme.points.length - 1, 1)) * 280},${130 - p.dilatation * 12}`).join(' ')}/>
+                                     {partogramme.points.map((p, i) => (
+                                       <circle key={i} cx={30 + (i / Math.max(partogramme.points.length - 1, 1)) * 280} cy={130 - p.dilatation * 12} r="3.5" fill="#4f46e5"/>
+                                     ))}
+                                   </svg>
+                                   {partogramme.alert && <p className="text-xs font-semibold text-amber-700">{partogramme.alert}</p>}
+                                   <p className="text-[11px] text-slate-400">Chaque point = une consultation d'accouchement enregistrée (dilatation + heure).</p>
+                                 </div>
+                               )}
+
+                               {/* Audit GO : création du dossier nouveau-né lié à la mère */}
+                               {accouchement.dateNaissance && (
+                                 <div className="p-4 bg-emerald-50 rounded-lg border border-emerald-200 space-y-2">
+                                   <h4 className="text-sm font-bold text-emerald-900 flex items-center"><Baby className="w-4 h-4 mr-2"/>Dossier du nouveau-né</h4>
+                                   <div className="grid grid-cols-3 gap-2">
+                                     <Input value={newbornName} onChange={e=>setNewbornName(e.target.value)} placeholder="Nom du bébé" className="bg-white text-sm"/>
+                                     <select value={newbornGender} onChange={e=>setNewbornGender(e.target.value as 'M' | 'F')} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm">
+                                       <option value="M">Masculin</option><option value="F">Féminin</option>
+                                     </select>
+                                     <Button type="button" size="sm" className="bg-emerald-600 hover:bg-emerald-700" onClick={createBabyRecord}>Créer le dossier</Button>
+                                   </div>
+                                   <p className="text-[11px] text-slate-500">Le bébé est lié à {selectedPatient?.name} (linkedPatientId) et orienté vers la Pédiatrie.</p>
+                                   {(selectedPatient?.childrenIds || []).length > 0 && (
+                                     <p className="text-xs font-semibold text-emerald-700">Bébé(s) lié(s) : {(selectedPatient?.childrenIds || []).length}</p>
+                                   )}
+                                 </div>
+                               )}
                             </div>
                           )}
 

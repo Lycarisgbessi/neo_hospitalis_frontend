@@ -15,6 +15,7 @@ export function getOrderTitle(type: OrderType): string {
     case 'lab': return 'Bon de Biologie';
     case 'imagerie': return "Bon d'Imagerie";
     case 'nursing': return 'Bon de Soins Infirmiers';
+    case 'forfait': return 'Forfait Obstétrique';
     default: return 'Prescription';
   }
 }
@@ -136,8 +137,9 @@ export function useConsultationWorkflow(selectedPatientId: string | null) {
   const myPatients = useMemo(
     () => patients
       .filter(p => {
-        if (p.status === 'waiting_payment') return false;
-        if (!p.consultationFeePaid) return false;
+        if (p.status === 'deceased') return false;
+        if (p.status === 'waiting_payment' && !p.paymentDeferred) return false;
+        if (!p.consultationFeePaid && !p.paymentDeferred) return false;
         const myService = currentUser?.service?.trim().toLowerCase();
         if (myService && myService !== 'general' && myService !== p.targetService.trim().toLowerCase()) {
           return false;

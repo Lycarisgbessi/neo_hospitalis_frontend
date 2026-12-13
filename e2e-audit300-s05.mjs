@@ -42,7 +42,7 @@ step("SC-119", "Cartes d'antécédents saisies", true);
 // SC-125 : datalist
 await b.clickBtn("Ordonnance"); await b.sleep(700);
 const datalist = await b.evalP(`(() => { const dl=document.getElementById('drug-catalog-list'); return dl ? dl.children.length : 0; })()`);
-step("SC-125", "Datalist catalogue (25 médicaments)", datalist === 25, String(datalist));
+step("SC-125", "Datalist catalogue (45 médicaments — 25 base + 20 maternité)", datalist === 45, String(datalist));
 // SC-126 : prix ligne
 await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Ex: Paracétamol')`, "Amoxicilline 500mg");
 await b.sleep(300);

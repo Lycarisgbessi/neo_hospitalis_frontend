@@ -11,7 +11,7 @@ import { SuccessCheck } from '../components/SuccessCheck';
 import { UserPlus, CheckCircle2, Users, Search, Activity, UserCog, FlaskConical, Camera, CalendarDays, AlertTriangle, CalendarPlus, CalendarCheck, CalendarX, UserX, BedDouble } from 'lucide-react';
 
 /** Examens proposés en accès direct (tarifs = catalogue, jamais inventés). */
-const DIRECT_LAB_TESTS = ['NFS', 'Goutte épaisse', 'Glycémie à jeun', 'Groupage sanguin', 'CRP', 'Transaminases (ASAT/ALAT)', 'Test de grossesse (β-HCG)', 'Sérologie VIH'];
+const DIRECT_LAB_TESTS = ['NFS', 'Goutte épaisse', 'Glycémie à jeun', 'Groupage sanguin', 'CRP', 'Transaminases (ASAT/ALAT)', 'Test de grossesse (β-HCG)', 'Sérologie VIH', 'TPHA/VDRL (Syphilis)', 'ECBU', 'Bandette urinaire (protéines/glucose)', 'Bilirubine néonatale', 'Test de Coombs indirect', 'Frottis cervico-vaginal'];
 const DIRECT_IMAGING_EXAMS = ['Radiographie Thorax', 'Échographie Abdominale', 'Échographie Pelvienne', 'Échographie Obstétricale', 'Radiographie Membre', 'Scanner (TDM)'];
 
 type AdmissionMode = 'consultation' | 'exam_direct';
@@ -68,6 +68,10 @@ export default function ReceptionPage() {
   const [rhFactor, setRhFactor] = useState('');
   const [profession, setProfession] = useState('');
   const [companionName, setCompanionName] = useState('');
+  // Audit GO : situation matrimoniale + paiement différé (urgences obstétricales)
+  const [maritalStatus, setMaritalStatus] = useState('');
+  const [spouseName, setSpouseName] = useState('');
+  const [paymentDeferred, setPaymentDeferred] = useState(false);
   const [companionPhone, setCompanionPhone] = useState('');
   const [targetService, setTargetService] = useState('general');
   const [showSuccess, setShowSuccess] = useState(false);
@@ -189,6 +193,7 @@ export default function ReceptionPage() {
   const resetIdentityFields = () => {
     setName(''); setAge(''); setPhone(''); setFatherName(''); setMotherName(''); setNeighborhood(''); setCity('');
     setBloodGroup(''); setRhFactor(''); setProfession(''); setCompanionName(''); setCompanionPhone('');
+    setMaritalStatus(''); setSpouseName(''); setPaymentDeferred(false);
     // Le mode d'admission et les examens directs sont propres À CE patient :
     // ils repartent à zéro pour l'admission suivante (sinon le mode "Examen direct"
     // résiduel bloque la création du patient suivant sans examens sélectionnés).
@@ -243,6 +248,9 @@ export default function ReceptionPage() {
       profession,
       companionName,
       companionPhone,
+      maritalStatus: maritalStatus || undefined,
+      spouseName: spouseName || undefined,
+      paymentDeferred: paymentDeferred && admissionMode !== 'exam_direct' ? true : undefined,
       arrivalTime: new Date().toISOString(),
       status: 'waiting_payment',
       targetService: isExamDirect ? 'general' : targetService,
@@ -686,7 +694,23 @@ export default function ReceptionPage() {
                   </div>
                 )}
 
-                <Button type="submit" size="lg" className="w-full mt-4 bg-blue-600 hover:bg-blue-700 shadow-md">Enregistrer l'admission</Button>
+                <div className="grid grid-cols-2 gap-3 pt-2">
+                      <div>
+                        <label htmlFor="f-receptionpage-marital" className="text-xs font-semibold text-slate-500 block mb-1">Situation matrimoniale</label>
+                        <select id="f-receptionpage-marital" value={maritalStatus} onChange={e => setMaritalStatus(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+                          <option value=""></option><option>Marié(e)</option><option>Célibataire</option><option>Veuf/Veuve</option><option>Divorcé(e)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="f-receptionpage-spouse" className="text-xs font-semibold text-slate-500 block mb-1">Nom du conjoint(e)</label>
+                        <Input id="f-receptionpage-spouse" value={spouseName} onChange={e => setSpouseName(e.target.value)} placeholder="Ex: Mamadou Diallo" className="bg-white" />
+                      </div>
+                    </div>
+                    <label htmlFor="f-receptionpage-deferred" className="flex items-center space-x-3 text-sm font-medium text-rose-900 bg-rose-50 p-3 rounded-lg border border-rose-200 cursor-pointer">
+                      <input id="f-receptionpage-deferred" type="checkbox" checked={paymentDeferred} onChange={e => setPaymentDeferred(e.target.checked)} className="w-4 h-4 text-rose-600 rounded" />
+                      <span>🚨 Urgence vitale — paiement différé (la consultation démarre immédiatement, règlement après)</span>
+                    </label>
+                    <Button type="submit" size="lg" className="w-full mt-4 bg-blue-600 hover:bg-blue-700 shadow-md">Enregistrer l'admission</Button>
               </form>
             )}
           </CardContent>

@@ -106,7 +106,7 @@ export default function CashierPage() {
     // Update statuses
     itemsToPay.forEach(item => {
       if (item.type === 'consultation') {
-        updatePatient(selectedPatient.id, { consultationFeePaid: true, status: 'waiting_consultation' });
+        updatePatient(selectedPatient.id, { consultationFeePaid: true, status: 'waiting_consultation', paymentDeferred: false });
       } else {
         updateOrder(item.id, { status: 'paid' });
       }

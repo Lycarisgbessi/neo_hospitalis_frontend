@@ -18,6 +18,7 @@ const STATUS_LABELS: Record<Patient['status'], { label: string; className: strin
   consultation: { label: 'En consultation', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
   treated: { label: 'Traité / Sorti', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   hospitalized: { label: 'Hospitalisé', className: 'bg-rose-50 text-rose-700 border-rose-200' },
+  deceased: { label: 'Décédé', className: 'bg-slate-200 text-slate-600 border-slate-300' },
 };
 
 const ORDER_ICONS: Record<string, typeof Pill> = { pharmacy: Pill, lab: TestTube, imagerie: Crosshair, nursing: Syringe };

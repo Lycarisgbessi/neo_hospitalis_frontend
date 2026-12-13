@@ -20,6 +20,17 @@ export const PRICING_CATALOG: Record<string, number> = {
   nursing: 20000,
 };
 
+/**
+ * Audit GO : forfaits obstétricaux (facturation réelle d'une maternité).
+ * Créés comme ordres de type 'forfait' aux étapes clés du parcours.
+ */
+export const OBSTETRIC_PACKAGES: Record<string, { label: string; fee: number }> = {
+  cpn: { label: 'Forfait Consultation Prénatale (CPN)', fee: 25000 },
+  accouchementVb: { label: 'Forfait Accouchement — Voie Basse', fee: 350000 },
+  cesarienne: { label: 'Forfait Césarienne', fee: 1200000 },
+  cpon: { label: 'Forfait Consultation Post-Natale (CPoN)', fee: 20000 },
+};
+
 export const INSURANCE_CATALOG: Record<string, number> = {
   'NSIA': 80,
   'SAHAM': 70,
@@ -79,6 +90,30 @@ export const DRUG_CATALOG: Record<string, { price: number; unit: string; categor
   'Ringer Lactate 500ml': { price: 500, unit: 'poche', category: 'Perfusion' },
   'ORS (SRO)': { price: 25, unit: 'sachet', category: 'Réhydratation' },
   'Vitamine A 200000 UI': { price: 80, unit: 'capsule', category: 'Supplément' },
+  // ── Maternité : urgences obstétricales (audit GO) ──
+  'Ocytocine 5 UI/1ml injectable': { price: 1200, unit: 'ampoule', category: 'Urgence Obstétricale' },
+  'Ocytocine 10 UI ampoule': { price: 1800, unit: 'ampoule', category: 'Urgence Obstétricale' },
+  'Sulfate de Magnésium 50% 10ml': { price: 2500, unit: 'ampoule', category: 'Urgence Obstétricale' },
+  'Misoprostol 200 µg': { price: 3000, unit: 'comprimé', category: 'Urgence Obstétricale' },
+  'Dexaméthasone 4mg/1ml': { price: 900, unit: 'ampoule', category: 'Corticoïde' },
+  'Diazépam injectable 10mg/2ml': { price: 1100, unit: 'ampoule', category: 'Urgence Obstétricale' },
+  'Sérum Ringer + Ocytocine perfusion': { price: 2200, unit: 'flacon', category: 'Perfusion' },
+  // ── Maternité : PTME / IST ──
+  'ARV TDF+3TC+DTG (combiné)': { price: 0, unit: 'flacon 30 cp', category: 'PTME' },
+  'Benzathine Pénicilline 1.2 M UI': { price: 3500, unit: 'flacon', category: 'IST' },
+  'Cotrimoxazole 480mg': { price: 60, unit: 'comprimé', category: 'IST' },
+  'Névirapine sirop 10mg/ml': { price: 2200, unit: 'flacon', category: 'PTME' },
+  // ── Maternité : Planification familiale ──
+  'Pilule combinée (Microgynon)': { price: 1500, unit: 'plaquette 1 mois', category: 'Contraception' },
+  'Pilule progestative (Microval)': { price: 1200, unit: 'plaquette 1 mois', category: 'Contraception' },
+  'Injectable Dexpédra 150mg/1ml': { price: 3500, unit: 'ampoule 3 mois', category: 'Contraception' },
+  'Implant contraceptif (Jadelle)': { price: 25000, unit: 'kit', category: 'Contraception' },
+  'DIU cuivre TCu380A': { price: 12000, unit: 'unité', category: 'Contraception' },
+  'Préservatifs (boîte 144)': { price: 4000, unit: 'boîte', category: 'Contraception' },
+  'Levonorgestrel (contraception urgence)': { price: 1000, unit: 'plaquette', category: 'Contraception' },
+  // ── Maternité : néonat ──
+  'Vitamine K1 injectable 2mg': { price: 850, unit: 'ampoule', category: 'Néonat' },
+  'Sérum antitétanique (SAT)': { price: 5000, unit: 'ampoule', category: 'Vaccination' },
 };
 
 /** Fix #12 : classes d'allergies croisées — alerte si prescription contient un allergène connu du patient. */
@@ -185,7 +220,7 @@ export interface Consultation {
   specialtyData?: Record<string, unknown>;
 }
 
-export type OrderType = 'pharmacy' | 'lab' | 'imagerie' | 'nursing' | 'hospitalization';
+export type OrderType = 'pharmacy' | 'lab' | 'imagerie' | 'nursing' | 'hospitalization' | 'forfait';
 
 /**
  * Fix #8 : rendez-vous planifiés (suivi chronique, contrôle post-op, CPN…).
@@ -303,9 +338,25 @@ export interface Patient {
   companionName?: string;
   companionPhone?: string;
   arrivalTime?: string;
-  status: 'registered' | 'waiting_payment' | 'waiting_consultation' | 'consultation' | 'treated' | 'hospitalized';
+  status: 'registered' | 'waiting_payment' | 'waiting_consultation' | 'consultation' | 'treated' | 'hospitalized' | 'deceased';
   targetService: string;
   consultationFeePaid: boolean;
+  /** Audit GO : urgence vitale — la consultation démarre avant paiement (dû recouvré ensuite à la caisse). */
+  paymentDeferred?: boolean;
+  /** Audit GO : situation matrimoniale (Marié(e) / Célibataire / Veuve / Divorcé(e)). */
+  maritalStatus?: string;
+  /** Audit GO : nom du conjoint. */
+  spouseName?: string;
+  /** Audit GO : lien mère ↔ nouveau-né — sur le BÉBÉ, l'id du dossier de la mère. */
+  linkedPatientId?: string;
+  /** Audit GO : sur la MÈRE, les ids des dossiers des nouveau-nés (gémellité possible). */
+  childrenIds?: string[];
+  /** Audit GO : calendrier VAT de la femme enceinte (VAT 1 → 5). */
+  vatDoses?: { dose: 'VAT 1' | 'VAT 2' | 'VAT 3' | 'VAT 4' | 'VAT 5'; date: string }[];
+  /** Audit GO : déclaration de décès (maternel, mort-né…). */
+  deceasedAt?: string;
+  deceasedType?: 'maternel' | 'mort-ne' | 'autre';
+  deceasedNote?: string;
   /** Fix C1 : date d'admission en hospitalisation (sortie via dischargePatient). */
   hospitalizedAt?: string;
   /**
@@ -446,6 +497,8 @@ interface AppState {
   changePassword: (userId: string, oldPwd: string, newPwd: string) => boolean;
   /** Fix C1 : sortie d'hospitalisation — status treated + entrée de séjour au dossier. */
   dischargePatient: (id: string, note?: string) => void;
+  /** Audit GO : déclaration de décès (maternel, mort-né) — statut deceased + certificat au dossier. */
+  declareDeath: (id: string, type: 'maternel' | 'mort-ne' | 'autre', note?: string) => void;
   /** Fix C2 : annule un ordre en attente (traçabilité au dossier si patient lié). */
   cancelOrder: (id: string) => void;
   /** Fix #10 : renouvelle un ordre pharmacie exécuté (traitement chronique) — recrée un ordre en attente. */
@@ -751,6 +804,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
       : b));
   };
 
+  // Audit GO : déclaration de décès — statut 'deceased', certificat tracé au dossier,
+  // lit libéré automatiquement (l'information clinique reste consultable).
+  const declareDeath = (id: string, type: 'maternel' | 'mort-ne' | 'autre', note?: string) => {
+    const patient = patients.find(p => p.id === id);
+    if (!patient || patient.status === 'deceased') return;
+    const record = {
+      id: generateId('DEC'),
+      date: new Date().toISOString(),
+      type: 'deces',
+      summary: type === 'maternel'
+        ? `Décès maternel déclaré${note ? ' — ' + note : ''}`
+        : type === 'mort-ne'
+          ? `Mort-né déclaré${note ? ' — ' + note : ''}`
+          : `Décès déclaré${note ? ' — ' + note : ''}`,
+      details: { type, date: new Date().toISOString(), note: note ?? '' },
+    };
+    setPatients(prev => prev.map(p => p.id === id
+      ? {
+          ...p,
+          status: 'deceased' as const,
+          deceasedAt: new Date().toISOString(),
+          deceasedType: type,
+          deceasedNote: note,
+          hospitalizedAt: undefined,
+          medicalRecords: [...(p.medicalRecords || []), record],
+        }
+      : p));
+    // Libérer le lit si le patient décédé y était
+    setBeds(prev => prev.map(b => b.patientId === id
+      ? { ...b, status: 'free' as const, patientId: undefined, patientName: undefined, since: undefined }
+      : b));
+  };
+
   // Fix C2 : annulation d'un ordre en attente (jamais un ordre déjà payé ou exécuté).
   const cancelOrder = (id: string) => {
     const order = orders.find(o => o.id === id);
@@ -1044,7 +1130,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isSetup, setSetup, architectureMode, setArchitectureMode, activeModules, toggleModule, setActiveModules,
     currentUser, users, login, logout, registerUser, findUserByName, getUserById,
     deleteAccount, exportBackup, importBackup,
-    dischargePatient, cancelOrder, renewOrder, mergePatients, refundPayment,
+    dischargePatient, declareDeath, cancelOrder, renewOrder, mergePatients, refundPayment,
     addAppointment, updateAppointment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,
