@@ -125,6 +125,24 @@ export const ALLERGY_CROSS_REACTIONS: Record<string, string[]> = {
   'iodés': ['produits de contraste iodés', 'povidone iodée'],
 };
 
+/** Audit HIS : retrouve un médicament du catalogue par correspondance tolérante (casse, partielle). */
+/** Normalisation « médicamenteuse » : milligrammes → mg, microgrammes → µg, espaces réduits. */
+const normalizeDrugName = (v: string): string =>
+  v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/milligrammes?/g, 'mg').replace(/microgrammes?/g, 'µg').replace(/\s+/g, ' ').trim();
+
+export const findCatalogDrug = (name: string): { price: number; unit: string; catalogName: string } | null => {
+  const q0 = name.trim().toLowerCase();
+  if (!q0) return null;
+  const q = normalizeDrugName(q0);
+  const exact = Object.entries(DRUG_CATALOG).find(([k]) => normalizeDrugName(k) === q);
+  if (exact) return { price: exact[1].price, unit: exact[1].unit, catalogName: exact[0] };
+  const partial = Object.entries(DRUG_CATALOG).find(([k]) => {
+    const nk = normalizeDrugName(k);
+    return nk.includes(q) || q.includes(nk.split(' ')[0]);
+  });
+  return partial ? { price: partial[1].price, unit: partial[1].unit, catalogName: partial[0] } : null;
+};
+
 export const generateId = (prefix: string) => {
   return `${prefix}-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
 };
@@ -427,6 +445,8 @@ export interface StockItem {
   unit: string;
   /** Seuil d'alerte de stock bas. */
   threshold: number;
+  /** Audit HIS : date de péremption (AAAA-MM-JJ) — alertes expiré / expiring < 30 j, FEFO. */
+  expiry?: string;
 }
 
 export type ServiceBudgets = Record<string, number>;
@@ -472,6 +492,8 @@ interface AppState {
   appointments: Appointment[];
   /** Fix #9 : lits d'hospitalisation. */
   beds: Bed[];
+  /** Audit HIS : piste d'audit immuable (lecture). */
+  auditLog: AuditEntry[];
   serviceBudgets: ServiceBudgets;
   pharmacyStock: StockItem[];
   hospitalProfile: HospitalProfile;
@@ -575,15 +597,30 @@ const defaultHospitalProfile: HospitalProfile = {
 };
 
 const defaultPharmacyStock: StockItem[] = [
-  { id: 'STK-PARACET', name: 'Paracétamol 500mg', quantity: 85, unit: 'comprimés', threshold: 10 },
-  { id: 'STK-AMOX', name: 'Amoxicilline 1g', quantity: 12, unit: 'comprimés', threshold: 10 },
-  { id: 'STK-DOLI', name: 'Doliprane 1000mg', quantity: 0, unit: 'comprimés', threshold: 10 },
-  { id: 'STK-ARTHE', name: 'Artémether-Luméfantrine', quantity: 40, unit: 'comprimés', threshold: 15 },
-  { id: 'STK-QUIN', name: 'Quinine 400mg', quantity: 25, unit: 'comprimés', threshold: 10 },
-  { id: 'STK-ORS', name: 'SRO ( sachets )', quantity: 60, unit: 'sachets', threshold: 20 },
-  { id: 'STK-METRO', name: 'Métronidazole 250mg', quantity: 30, unit: 'comprimés', threshold: 10 },
-  { id: 'STK-VITK', name: 'Vitamine K injectable', quantity: 8, unit: 'ampoules', threshold: 5 },
+  { id: 'STK-PARACET', name: 'Paracétamol 500mg', quantity: 85, unit: 'comprimés', threshold: 10, expiry: '2028-06-30' },
+  { id: 'STK-AMOX', name: 'Amoxicilline 1g', quantity: 12, unit: 'comprimés', threshold: 10, expiry: '2027-11-30' },
+  { id: 'STK-DOLI', name: 'Doliprane 1000mg', quantity: 0, unit: 'comprimés', threshold: 10, expiry: '2027-03-31' },
+  { id: 'STK-ARTHE', name: 'Artémether-Luméfantrine', quantity: 40, unit: 'comprimés', threshold: 15, expiry: '2027-09-30' },
+  { id: 'STK-QUIN', name: 'Quinine 400mg', quantity: 25, unit: 'comprimés', threshold: 10, expiry: '2027-01-31' },
+  { id: 'STK-ORS', name: 'SRO ( sachets )', quantity: 60, unit: 'sachets', threshold: 20, expiry: '2029-01-31' },
+  { id: 'STK-METRO', name: 'Métronidazole 250mg', quantity: 30, unit: 'comprimés', threshold: 10, expiry: '2027-05-31' },
+  { id: 'STK-VITK', name: 'Vitamine K injectable', quantity: 8, unit: 'ampoules', threshold: 5, expiry: '2026-12-31' },
+  // Audit HIS : lots proches péremption / expirés pour tester les alertes FEFO
+  { id: 'STK-OCYT-A', name: 'Ocytocine 10 UI ampoule', quantity: 6, unit: 'ampoules', threshold: 5, expiry: '2027-02-28' },
+  { id: 'STK-MGSO4', name: 'Sulfate de Magnésium 50% 10ml', quantity: 10, unit: 'ampoules', threshold: 5, expiry: '2028-01-31' },
+  { id: 'STK-OCYT-EXP', name: 'Ocytocine 5 UI/1ml injectable', quantity: 4, unit: 'ampoules', threshold: 3, expiry: '2025-06-30' },
 ];
+
+/** Audit HIS : piste d'audit immuable (append-only) des actions sensibles. */
+export interface AuditEntry {
+  id: string;
+  date: string;
+  user: string;
+  action: string;
+  detail: string;
+}
+
+const AUDIT_ACTIONS_KEYED = 'hospi_audit';
 
 const AppContext = createContext<AppState | undefined>(undefined);
 
@@ -672,6 +709,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [appointments, setAppointments] = useLocalStorage<Appointment[]>('hospi_appointments', []);
   // Fix #9 : lits d'hospitalisation
   const [beds, setBeds] = useLocalStorage<Bed[]>('hospi_beds', DEFAULT_BEDS);
+  // Audit HIS : piste d'audit append-only (plafonnée à 500 entrées pour le localStorage)
+  const [auditLog, setAuditLog] = useLocalStorage<AuditEntry[]>('hospi_audit', []);
   const [serviceBudgets, setServiceBudgets] = useLocalStorage<ServiceBudgets>('hospi_serviceBudgets', defaultServiceBudgets);
   const [pharmacyStock, setPharmacyStock] = useLocalStorage<StockItem[]>('hospi_pharmacyStock', defaultPharmacyStock);
   const [hospitalProfile, setHospitalProfile] = useLocalStorage<HospitalProfile>('hospi_hospitalProfile', defaultHospitalProfile);
@@ -835,6 +874,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBeds(prev => prev.map(b => b.patientId === id
       ? { ...b, status: 'free' as const, patientId: undefined, patientName: undefined, since: undefined }
       : b));
+    // Audit HIS : les ordres non réglés (pending) du patient décédé sont annulés
+    // (les ordres déjà payés restent traçables pour le dossier).
+    setOrders(prev => prev.map(o => o.patientId === id && o.status === 'pending'
+      ? { ...o, status: 'cancelled' as const }
+      : o));
+    pushAudit('décès', `${patient.name} (${id}) — type : ${type}${note ? ' — ' + note : ''}`);
   };
 
   // Fix C2 : annulation d'un ordre en attente (jamais un ordre déjà payé ou exécuté).
@@ -938,9 +983,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setConsultations(prev => prev.map(c => c.patientId === duplicateId ? { ...c, patientId: keepId } : c));
     setOrders(prev => prev.map(o => o.patientId === duplicateId ? { ...o, patientId: keepId } : o));
     setPayments(prev => prev.map(p => p.patientId === duplicateId ? { ...p, patientId: keepId } : p));
+    // Audit HIS : rattraper TOUS les rattachements pour ne créer aucun orphelin —
+    // rendez-vous, lits occupés par le doublon, bébés liés au doublon, VAT.
+    setAppointments(prev => prev.map(a => a.patientId === duplicateId ? { ...a, patientId: keepId } : a));
+    setBeds(prev => prev.map(b => b.patientId === duplicateId
+      ? { ...b, patientId: keepId, patientName: keep.name }
+      : b));
+    // Les bébés qui pointaient vers le doublon sont re-liés au dossier conservé,
+    // et les enfants du doublon fusionnent dans childrenIds du conservé.
+    const dupChildren = dup.childrenIds || [];
+    setPatients(prev => prev.map(p => {
+      if (p.linkedPatientId === duplicateId) return { ...p, linkedPatientId: keepId };
+      if (p.id === keepId) return { ...p, childrenIds: Array.from(new Set([...(p.childrenIds || []), ...dupChildren])) };
+      return p;
+    }));
+    pushAudit('fusion', `${dup.name} (${dup.id}) fusionné dans ${keep.name} (${keep.id})`);
   };
 
   // Fix #8 : agenda des rendez-vous
+  // Audit HIS : enregistre une action sensible (append-only, jamais modifiée)
+  const pushAudit = (action: string, detail: string) => {
+    setAuditLog(prev => [
+      ...prev.slice(-499),
+      { id: generateId('AUD'), date: new Date().toISOString(), user: currentUser?.name ?? 'système', action, detail },
+    ]);
+  };
+
   const addAppointment = (appt: Appointment) => setAppointments(prev => [...prev, appt]);
   const updateAppointment = (id: string, updates: Partial<Appointment>) =>
     setAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
@@ -1021,7 +1089,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     });
     if (consultationRestored) {
-      updatePatient(payment.patientId, { consultationFeePaid: false, status: 'waiting_payment' });
+      // Audit HIS : le remboursement restaure la créance de consultation mais ne doit
+      // JAMAIS rétrograder un statut avancé (hospitalisé, traité, décédé) vers l'attente caisse.
+      const pat = patients.find(p => p.id === payment.patientId);
+      const mayDowngrade = pat && ['waiting_consultation', 'consultation'].includes(pat.status);
+      updatePatient(payment.patientId, {
+        consultationFeePaid: false,
+        ...(mayDowngrade ? { status: 'waiting_payment' as const } : {}),
+      });
+      pushAudit('remboursement', `Paiement ${id} — ${mayDowngrade ? 'statut restauré à waiting_payment' : 'statut avancé conservé (' + (pat?.status ?? '?') + ')'}`);
     }
 
     const patient = patients.find(p => p.id === payment.patientId);
@@ -1079,7 +1155,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Accès direct : clôture du dossier quand TOUS les examens du patient sont exécutés
       const patient = patients.find(p => p.id === order.patientId);
       if (patient?.admissionType === 'exam_direct') {
-        const remaining = next.some(o => o.patientId === patient.id && o.status !== 'completed');
+        // Audit HIS : seuls les ordres vivants (pending/paid) bloquent la clôture —
+        // un ordre annulé ne doit pas figer le patient en attente pour toujours.
+        const remaining = next.some(o => o.patientId === patient.id && ['pending', 'paid'].includes(o.status));
         if (!remaining) {
           // Planifié hors de l'update orders : on note la clôture à traiter juste après
           window.setTimeout(() => updatePatient(patient.id, { status: 'treated' }), 0);
@@ -1110,7 +1188,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updatePurchaseOrder = (id: string, updates: Partial<PurchaseOrder>) => setPurchaseOrders(prev => prev.map(po => po.id === id ? { ...po, ...updates } : po));
   const addMaintenanceQuote = (mq: MaintenanceQuote) => setMaintenanceQuotes(prev => [...prev, mq]);
   const updateMaintenanceQuote = (id: string, updates: Partial<MaintenanceQuote>) => setMaintenanceQuotes(prev => prev.map(mq => mq.id === id ? { ...mq, ...updates } : mq));
-  const addPayment = (payment: Payment) => setPayments(prev => [...prev, payment]);
+  const addPayment = (payment: Payment) => {
+    setPayments(prev => [...prev, payment]);
+    pushAudit('paiement', `${payment.totalPaid.toLocaleString('fr-GN')} GNF — ${payment.items.length} item(s)${payment.insuranceProvider ? ' — ' + payment.insuranceProvider : ''}`);
+  };
   const updateStockItem = (id: string, updates: Partial<StockItem>) =>
     setPharmacyStock(prev => prev.map(it => it.id === id ? { ...it, ...updates } : it));
   const resetAllData = () => {
@@ -1140,6 +1221,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     payments, addPayment,
     appointments,
     beds, assignBed, releaseBed, archiveOldData,
+    auditLog,
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,
@@ -1153,6 +1235,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     purchaseOrders, maintenanceQuotes, payments,
     appointments,
     beds,
+    auditLog,
     serviceBudgets, pharmacyStock, hospitalProfile,
   ]);
 

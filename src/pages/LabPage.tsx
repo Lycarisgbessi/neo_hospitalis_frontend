@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp, Order, LabResultRow, generateId, LAB_REFERENCE_RANGES } from '../context/AppContext';
+import { criticalLabFlags } from '../lib/his';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { TestTube, Search, FlaskConical, AlertTriangle, CheckCircle, FileText, Wrench, PackagePlus } from 'lucide-react';
@@ -366,6 +367,15 @@ export default function LabPage() {
              ></textarea>
           </div>
         </div>
+        {/* Audit HIS : notification des valeurs critiques avant signature */}
+        {criticalLabFlags(labResultRows.filter(r => r.param)).length > 0 && (
+          <div className="mx-6 mb-2 p-3 bg-red-50 border-2 border-red-300 rounded-xl space-y-1">
+            <p className="text-sm font-bold text-red-800">🚨 Valeurs critiques — notification immédiate du prescripteur requise</p>
+            {criticalLabFlags(labResultRows.filter(r => r.param)).map((f, i) => (
+              <p key={i} className="text-xs font-semibold text-red-700">{f.param} : {f.value} — {f.rule}</p>
+            ))}
+          </div>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => setSelectedOrder(null)}>Annuler</Button>
           <Button onClick={handleComplete} disabled={!labResultRows[0].param} className="bg-purple-600 hover:bg-purple-700">

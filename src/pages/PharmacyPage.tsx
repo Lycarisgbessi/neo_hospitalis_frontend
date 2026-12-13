@@ -15,7 +15,12 @@ export default function PharmacyPage() {
   const toast = useToast();
 
   const pharmacyOrders = orders.filter(o => o.type === 'pharmacy');
-  const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
+  // Audit HIS : péremption — lots expirés (indisponibles) et lots expirant sous 30 jours (FEFO)
+const TODAY_ISO = new Date().toISOString().slice(0, 10);
+const IN_30_DAYS = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+const expiredItems = pharmacyStock.filter(x => x.expiry && x.expiry <= TODAY_ISO && x.quantity > 0);
+const expiringItems = pharmacyStock.filter(x => x.expiry && x.expiry > TODAY_ISO && x.expiry <= IN_30_DAYS && x.quantity > 0);
+const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
   const pendingPaymentOrders = pharmacyOrders.filter(o => o.status === 'pending');
 
   const myPurchaseOrders = purchaseOrders.filter(po => po.service === 'pharmacie');
@@ -152,6 +157,16 @@ export default function PharmacyPage() {
               <CardTitle className="text-xl">Comptoir de Délivrance</CardTitle>
               <CardDescription className="text-emerald-100">Ordonnances réglées, en attente de délivrance au patient.</CardDescription>
             </CardHeader>
+            {(expiredItems.length > 0 || expiringItems.length > 0) && (
+              <div className="mx-6 mt-3 p-3 rounded-xl border space-y-1 bg-red-50 border-red-300">
+                {expiredItems.length > 0 && (
+                  <p className="text-sm font-bold text-red-800">🚨 {expiredItems.length} lot(s) EXPIRÉ(S) à retirer du stock : {expiredItems.map(x => x.name).join(', ')}</p>
+                )}
+                {expiringItems.length > 0 && (
+                  <p className="text-sm font-semibold text-amber-800">⚠️ {expiringItems.length} lot(s) expirent sous 30 jours (FEFO — délivrer en premier) : {expiringItems.map(x => `${x.name} (${x.expiry})`).join(', ')}</p>
+                )}
+              </div>
+            )}
             <CardContent className="p-0">
               <div className="divide-y divide-slate-100">
                 {[...paidOrders].reverse().map(ord => (

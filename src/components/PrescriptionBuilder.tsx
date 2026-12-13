@@ -19,15 +19,10 @@ interface Medication { name: string; dosage: string; form: string; frequency: st
 
 const EMPTY_MED: Medication = { name: '', dosage: '', form: '', frequency: '', duration: '', quantity: '1', instructions: '' };
 
-/** Trouve le prix catalogue d'un médicament saisi (correspondance insensible à la casse, partielle). */
-export const findCatalogDrug = (name: string): { price: number; unit: string; catalogName: string } | null => {
-  const q = name.trim().toLowerCase();
-  if (!q) return null;
-  const exact = Object.entries(DRUG_CATALOG).find(([k]) => k.toLowerCase() === q);
-  if (exact) return { price: exact[1].price, unit: exact[1].unit, catalogName: exact[0] };
-  const partial = Object.entries(DRUG_CATALOG).find(([k]) => k.toLowerCase().includes(q) || q.includes(k.toLowerCase().split(' ')[0]));
-  return partial ? { price: partial[1].price, unit: partial[1].unit, catalogName: partial[0] } : null;
-};
+/** Compat : findCatalogDrug vit désormais dans AppContext (partagé avec la dictée). */
+import { findCatalogDrug as _findCatalogDrug } from '../context/AppContext';
+export { findCatalogDrug } from '../context/AppContext';
+const findCatalogDrug = _findCatalogDrug;
 
 export function PrescriptionBuilder({ type, onClose, onSubmit, patientName, patientAge, patientGender }: PrescriptionBuilderProps) {
   const { currentUser, hospitalProfile, patients, consultations } = useApp();

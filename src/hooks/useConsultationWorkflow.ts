@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useApp, ModuleType, Order, OrderType, PRICING_CATALOG, generateId } from '../context/AppContext';
+import { useApp, ModuleType, Order, OrderType, PRICING_CATALOG, generateId, findCatalogDrug } from '../context/AppContext';
 import { DictatedOrders, formatMedication } from '../components/MedicalDictation';
 
 /**
@@ -90,10 +90,16 @@ export function applyDictatedOrders(
   const base = { patientId, status: 'pending' as const, date: new Date().toISOString(), prescribedBy };
 
   if (orders.medications.length > 0) {
+    // Audit HIS : la dictée applique les PRIX CATALOGUE par médicament (comme une
+    // ordonnance manuelle) — fini les ordonnances dictées facturées 0 FG.
+    const dictFee = orders.medications.reduce((sum, m) => {
+      // Le dosage fait partie de la discrimination catalogue : « Paracétamol 1000mg » ≠ 500mg
+      return sum + (findCatalogDrug(`${m.medicament} ${m.dosage ?? ''}`.trim())?.price ?? findCatalogDrug(m.medicament)?.price ?? 0);
+    }, 0);
     addOrder({
       id: generateId('ORD'), type: 'pharmacy', ...base,
       details: orders.medications.map(formatMedication).join('\n'),
-      fee: PRICING_CATALOG.pharmacy,
+      fee: dictFee,
     });
     labels.push(`Ordonnance (${orders.medications.length} médicament${orders.medications.length > 1 ? 's' : ''})`);
   }

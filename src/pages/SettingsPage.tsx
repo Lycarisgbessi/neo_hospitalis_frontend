@@ -23,7 +23,7 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
@@ -441,6 +441,35 @@ export default function SettingsPage() {
               e.target.value = '';
             }}
           />
+        </CardContent>
+      </Card>
+
+      {/* Audit HIS : piste d'audit immuable (append-only) */}
+      <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+        <CardHeader className="bg-slate-50/50 border-b border-slate-100">
+          <CardTitle className="text-lg flex items-center">
+            <ShieldCheck className="w-5 h-5 mr-2 text-slate-600" />
+            Piste d'audit ({auditLog.length})
+          </CardTitle>
+          <CardDescription>
+            Journal immuable des actions sensibles : paiements, remboursements, décès, fusions, annulations. Chaque entrée est horodatée et signée de l'utilisateur — aucune modification ni suppression possible.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {auditLog.length === 0 ? (
+            <p className="p-6 text-sm text-stone-400 italic">Aucune action sensible enregistrée pour l'instant.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 max-h-[360px] overflow-y-auto">
+              {[...auditLog].reverse().slice(0, 50).map(a => (
+                <li key={a.id} className="px-6 py-3 text-sm flex items-center gap-3">
+                  <Badge variant="outline" className="shrink-0 capitalize">{a.action}</Badge>
+                  <span className="text-slate-700 flex-1 truncate">{a.detail}</span>
+                  <span className="text-xs text-slate-400 shrink-0">{new Date(a.date).toLocaleString('fr-FR')}</span>
+                  <span className="text-xs font-semibold text-slate-500 shrink-0">{a.user}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </CardContent>
       </Card>
 

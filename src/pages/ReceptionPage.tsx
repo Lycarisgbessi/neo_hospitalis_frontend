@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp, Patient, Order, generateId, PRICING_CATALOG, OrderType, Appointment, BED_TYPE_LABELS } from '../context/AppContext';
+import { hasAppointmentConflict, isAppointmentLate } from '../lib/his';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -92,6 +93,16 @@ export default function ReceptionPage() {
     const patient = patients.find(p => p.id === apptPatientId);
     if (!patient || !apptDate || !apptTime) {
       setApptError('Patient, date et heure sont obligatoires.');
+      return;
+    }
+    // Audit HIS : blocage des conflits de créneau (même date+heure+service déjà planifié)
+    if (hasAppointmentConflict(appointments, { date: apptDate, time: apptTime, service: apptService })) {
+      setApptError('Conflit : un rendez-vous existe déjà pour ce service à cette date et heure.');
+      return;
+    }
+    // Audit HIS : blocage des conflits de créneau (même date+heure+service déjà planifié)
+    if (hasAppointmentConflict(appointments, { date: apptDate, time: apptTime, service: apptService })) {
+      setApptError('Conflit : un rendez-vous existe déjà pour ce service à cette date et heure.');
       return;
     }
     const appt: Appointment = {
@@ -859,6 +870,8 @@ export default function ReceptionPage() {
                       <span className="font-bold text-indigo-700 whitespace-nowrap">{new Date(`${a.date}T${a.time}`).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                       <span className="font-semibold text-slate-800">{a.patientName}</span>
                       <Badge variant="outline" className="capitalize">{a.service}</Badge>
+                      {isAppointmentLate(a.date) && <Badge variant="warning">En retard</Badge>}
+                      {isAppointmentLate(a.date) && <Badge variant="warning">En retard</Badge>}
                       <span className="text-slate-500 text-xs flex-1 min-w-[120px] truncate">{a.reason || '—'}</span>
                       <div className="flex gap-1.5 shrink-0">
                         <button type="button" title="Marquer effectué" className="p-1.5 rounded-md text-emerald-600 hover:bg-emerald-50 border border-emerald-200" onClick={() => updateAppointment(a.id, { status: 'done' })}><CalendarCheck className="w-4 h-4" /></button>
