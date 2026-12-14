@@ -210,6 +210,20 @@ step("HIS-9", "Labo : Hb 6 → bandeau « Valeurs critiques — notification imm
 await b.clickBtn("Signer & Transmettre"); await b.sleep(900);
 
 // ── 9. Pharmacie : lots expirés / FEFO ──
+// Seed déterministe : un lot expiré + un lot expirant < 30 j. Le state React n'est
+// lu qu'au montage du provider — on réécrit localStorage puis on recharge la page
+// (pushState ne remonte pas le state, un reload est nécessaire).
+await b.evalP(`(() => {
+  const st = JSON.parse(localStorage.getItem('hospi_pharmacyStock') || '[]');
+  const past = new Date(Date.now() - 10*86400000).toISOString().slice(0,10);
+  const soon = new Date(Date.now() + 12*86400000).toISOString().slice(0,10);
+  st.push({ id:'STK-TEST-EXP', name:'Sérum antitétanique (test)', quantity:5, unit:'flacons', threshold:2, expiry: past });
+  st.push({ id:'STK-TEST-SOON', name:'Ocytocine 10 UI (test)', quantity:8, unit:'ampoules', threshold:3, expiry: soon });
+  localStorage.setItem('hospi_pharmacyStock', JSON.stringify(st));
+  setTimeout(() => location.reload(), 0);
+  return 1;
+})()`);
+await b.sleep(2500);
 await createAccount(b, "Pharmacien", "HIS-Pharma", "demo1234");
 await b.nav("/pharmacie"); await b.waitText("Pharmacie", 8000); await b.sleep(700);
 const expiredBanner = await b.evalP(`document.body.innerText.includes('EXPIRÉ(S)')`);

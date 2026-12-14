@@ -122,7 +122,8 @@ step("SC-206", "Dispensation archivée au dossier", dispensation);
 const pharmCompleted = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='pharmacy' && o.status==='completed')`);
 step("SC-205b", "Ordre pharmacie completed", Boolean(pharmCompleted));
 const stockSize = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pharmacyStock')).length`);
-step("SC-217", "Stock par défaut (8 articles, hors catalogue 25)", stockSize === 8, String(stockSize));
+// GO/HIS : stock maternité (Vitamine K, Ocytocine ×2, MgSO4) → 11 articles
+step("SC-217", "Stock par défaut (11 articles, dont lots maternité + FEFO)", stockSize === 11, String(stockSize));
 
 // ═══ SECTION 10 — SOINS INFIRMIERS ═══
 await createAccount(b, "Infirmier", "TEST-InfS", "demo1234");

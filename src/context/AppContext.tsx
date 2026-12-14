@@ -468,6 +468,17 @@ export interface Patient {
   deceasedAt?: string;
   deceasedType?: 'maternel' | 'mort-ne' | 'autre';
   deceasedNote?: string;
+  /** P2-G : données SGBV persistées — checklist 7 étapes + date des faits (confidentiel). */
+  sgbv?: { dateViol: string; steps: Record<string, boolean>; markedAt: string };
+  /** P2-H : bilan d'infertilité de couple + courbe thermique (mesures BBT). */
+  infertility?: {
+    type: 'primaire' | 'secondaire';
+    dureeMois: number;
+    hsg: string;
+    sperm1: string;
+    factor: string;
+    temps?: { date: string; value: number }[];
+  };
   /** Fix C1 : date d'admission en hospitalisation (sortie via dischargePatient). */
   hospitalizedAt?: string;
   /**

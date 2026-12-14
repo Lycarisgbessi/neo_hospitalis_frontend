@@ -3,7 +3,7 @@ import {
   ptmeOrders, prophylaxieNourrisson, PTME_BABY_SCHEDULE,
   pepWindowHours, SGBV_STEPS,
   dmpaNextDose, implantExpiryDate, PF_METHODS,
-  infertilityFactor,
+  infertilityFactor, detectOvulationShift,
   cervicalRecommendation, cervicalRescreenInterval,
   searchIcd10, ICD10_MATERNITY,
   robsonClassification,
@@ -71,6 +71,16 @@ describe('Infertilité', () => {
   });
   it('bilan normal → à explorer', () => {
     expect(infertilityFactor({ dureeMois: 24, type: 'primaire' })).toBe('À explorer');
+  });
+  it('courbe monophasique → pas d\'ovulation détectée', () => {
+    expect(detectOvulationShift([36.5, 36.5, 36.6, 36.5, 36.5, 36.6, 36.5, 36.5, 36.5, 36.6])).toBeNull();
+  });
+  it('courbe biphasique → ascension détectée au jour 6', () => {
+    const temps = [36.4, 36.5, 36.4, 36.5, 36.4, 36.5, 37.0, 37.1, 37.0, 37.1];
+    expect(detectOvulationShift(temps)).toBe(6);
+  });
+  it('série trop courte (< 9 mesures) → null', () => {
+    expect(detectOvulationShift([36.5, 36.5, 36.5])).toBeNull();
   });
 });
 

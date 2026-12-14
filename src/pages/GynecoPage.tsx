@@ -15,7 +15,7 @@ import { OBSTETRIC_PACKAGES } from '../context/AppContext';
 import { PROTOCOL_LABELS } from '../lib/partogramme';
 import { useToast } from '../components/Toast';
 import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp } from '../lib/pregnancy';
-import { searchIcd10, type Icd10Code, ptmeOrders, prophylaxieNourrisson, PTME_BABY_SCHEDULE, cervicalRecommendation, PF_METHODS } from '../lib/programmes';
+import { searchIcd10, type Icd10Code, ptmeOrders, prophylaxieNourrisson, PTME_BABY_SCHEDULE, cervicalRecommendation, cervicalRescreenInterval, PF_METHODS } from '../lib/programmes';
 import { SgbvPanel, InfertilityPanel } from '../components/SgbvPanel';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
@@ -473,9 +473,21 @@ export default function GynecoPage() {
     if (consultType === 'gyneco') specialtyData = gyneco;
     else if (consultType === 'cpn' || consultType === 'suivi') specialtyData = cpn;
     else if (consultType === 'accouchement') specialtyData = accouchement;
-    if (icdCode.trim()) { specialtyData.icd10 = icdCode.trim(); specialtyData.icd10Label = icdLabel; }
     else if (consultType === 'pf') specialtyData = pf;
     else if (consultType === 'postpartum') specialtyData = postpartum;
+    // Fix faille : l'ICD-10 s'ajoute AU-DESSUS des données de spécialité —
+    // l'ancien `else if` perdait les formulaires pf/postpartum dès qu'un code ICD-10 était saisi.
+    if (icdCode.trim()) { specialtyData.icd10 = icdCode.trim(); specialtyData.icd10Label = icdLabel; }
+    // P2-F/J : persistance PTME + screening col (sinon perdus à la clôture)
+    if (vihStatut !== 'inconnu' || ptmeCv || ptmeRegimen) {
+      specialtyData.ptme = {
+        statutVih: vihStatut,
+        ...(ptmeCv ? { chargeVirale: ptmeCv } : {}),
+        ...(ptmeRegimen ? { regimenTar: ptmeRegimen } : {}),
+        ...(vihStatut === 'pos' ? { prophylaxieBebe: prophylaxieNourrisson(!ptmeCv || parseInt(ptmeCv) > 50, ptmeAllaitement) } : {}),
+      };
+    }
+    if (screeningResult) specialtyData.screeningCol = screeningResult;
 
     const newConsultation: Consultation = {
       id: generateId('CONS-GYN'),
@@ -618,8 +630,49 @@ export default function GynecoPage() {
     { id: 'pf', label: 'Planification Familiale' }
   ];
 
+  // P2-I : registre statistique oncologique — tous les screenings col enregistrés
+  // (source : consultations gynéco dont specialtyData.screeningCol est renseigné)
+  const screeningRegister = useMemo(() => {
+    return consultations
+      .filter(c => typeof c.specialtyData?.screeningCol === 'string' && (c.specialtyData.screeningCol as string))
+      .map(c => {
+        const result = c.specialtyData?.screeningCol as string;
+        const interval = cervicalRescreenInterval(result as never);
+        const d = new Date(c.date);
+        const nextDate = interval ? new Date(d.getFullYear() + interval, d.getMonth(), d.getDate()).toISOString() : null;
+        return {
+          id: c.id,
+          patientName: patients.find(p => p.id === c.patientId)?.name || c.patientId,
+          date: c.date,
+          result,
+          nextDate,
+        };
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [consultations, patients]);
+
+  // P2-J : dashboard PTME — dernier statut PTME connu par patiente
+  const ptmeDashboard = useMemo(() => {
+    const byPatient = new Map<string, { name: string; statut: string; tar: string; cv: string; prophylaxie: string; date: string }>();
+    for (const c of [...consultations].sort((a, b) => a.date.localeCompare(b.date))) {
+      const ptme = c.specialtyData?.ptme as { statutVih?: string; regimenTar?: string; chargeVirale?: string; prophylaxieBebe?: string } | undefined;
+      if (ptme?.statutVih) {
+        byPatient.set(c.patientId, {
+          name: patients.find(p => p.id === c.patientId)?.name || c.patientId,
+          statut: ptme.statutVih,
+          tar: ptme.regimenTar || '—',
+          cv: ptme.chargeVirale || '—',
+          prophylaxie: ptme.prophylaxieBebe || '—',
+          date: c.date,
+        });
+      }
+    }
+    return Array.from(byPatient.entries()).map(([patientId, v]) => ({ patientId, ...v })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [consultations, patients]);
+
   return (
-    <div className="space-y-6 flex flex-col md:flex-row gap-6">
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row gap-6">
       <div className="w-full md:w-1/3 lg:w-1/4 flex flex-col space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center">
@@ -848,7 +901,13 @@ export default function GynecoPage() {
             <CardContent className="p-0 flex-1 flex flex-col">
             {/* P2 : SGBV */}
             {showSgbv && selectedPatient && (
-              <SgbvPanel patientName={selectedPatient.name} patientId={selectedPatient.id} onClose={() => setShowSgbv(false)} />
+              <SgbvPanel
+                patientName={selectedPatient.name}
+                patientId={selectedPatient.id}
+                initial={selectedPatient.sgbv}
+                onSave={data => updatePatient(selectedPatient.id, { sgbv: { ...data, markedAt: new Date().toISOString() } })}
+                onClose={() => setShowSgbv(false)}
+              />
             )}
               <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
                 <div className="px-6 pt-4 border-b border-slate-100 shrink-0">
@@ -1087,7 +1146,10 @@ export default function GynecoPage() {
                                       </p>
                                     )}
                                   </div>
-                                  <InfertilityPanel />
+                                  <InfertilityPanel
+                                    initial={selectedPatient.infertility}
+                                    onSave={data => { if (updatePatient) updatePatient(selectedPatient.id, { infertility: data }); }}
+                                  />
                                </div>
                             </div>
                           )}
@@ -1639,6 +1701,83 @@ export default function GynecoPage() {
             <p className="text-sm mt-2">Son dossier médical s'affichera ici.</p>
           </div>
         )}
+      </div>
+      </div>
+
+      {/* P2-I/J : registres agrégés — oncologie (registre statistique) + PTME (dashboard dédié) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="border-teal-200">
+          <CardHeader className="py-3 bg-teal-50/50 border-b border-teal-100">
+            <CardTitle className="text-sm font-bold text-teal-900">📊 Registre statistique — Screening cancer du col ({screeningRegister.length})</CardTitle>
+          </CardHeader>
+          <CardContent className="p-3">
+            {screeningRegister.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3 text-center">Aucun screening enregistré — les résultats IVA/Pap/HPV saisis en consultation gynécologique apparaîtront ici.</p>
+            ) : (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-teal-800 border-b border-teal-100">
+                    <th className="text-left py-1 font-semibold">Patiente</th>
+                    <th className="text-left py-1 font-semibold">Date</th>
+                    <th className="text-left py-1 font-semibold">Résultat</th>
+                    <th className="text-left py-1 font-semibold">Prochain contrôle</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {screeningRegister.slice(0, 8).map(r => (
+                    <tr key={r.id} className="border-b border-slate-50">
+                      <td className="py-1.5 font-medium text-slate-800">{r.patientName}</td>
+                      <td className="py-1.5 text-slate-500">{new Date(r.date).toLocaleDateString('fr-FR')}</td>
+                      <td className="py-1.5">
+                        <span className={`px-1.5 py-0.5 rounded font-bold ${r.result.includes('pos') || r.result.includes('hsil') ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                          {r.result.replace('iva_', 'IVA ').replace('pap_', 'Pap ').replace('hpv_', 'HPV ').replace('_', ' ')}
+                        </span>
+                      </td>
+                      <td className="py-1.5 text-slate-600">{r.nextDate ? new Date(r.nextDate).toLocaleDateString('fr-FR') : 'Traitement requis'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
+        <Card className="border-cyan-200">
+          <CardHeader className="py-3 bg-cyan-50/50 border-b border-cyan-100">
+            <CardTitle className="text-sm font-bold text-cyan-900">🧬 Dashboard PTME — patientes suivies ({ptmeDashboard.length})</CardTitle>
+          </CardHeader>
+          <CardContent className="p-3">
+            {ptmeDashboard.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3 text-center">Aucun statut PTME enregistré — le statut VIH saisi en CPN apparaît ici.</p>
+            ) : (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-cyan-800 border-b border-cyan-100">
+                    <th className="text-left py-1 font-semibold">Patiente</th>
+                    <th className="text-left py-1 font-semibold">VIH</th>
+                    <th className="text-left py-1 font-semibold">TAR</th>
+                    <th className="text-left py-1 font-semibold">CV (copies/ml)</th>
+                    <th className="text-left py-1 font-semibold">Prophylaxie bébé</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ptmeDashboard.slice(0, 8).map(r => (
+                    <tr key={r.patientId} className="border-b border-slate-50">
+                      <td className="py-1.5 font-medium text-slate-800">{r.name}</td>
+                      <td className="py-1.5">
+                        <span className={`px-1.5 py-0.5 rounded font-bold ${r.statut === 'pos' ? 'bg-red-50 text-red-700' : r.statut === 'neg' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                          {r.statut === 'pos' ? 'VIH+' : r.statut === 'neg' ? 'VIH−' : 'Inconnu'}
+                        </span>
+                      </td>
+                      <td className="py-1.5 text-slate-600">{r.tar}</td>
+                      <td className="py-1.5 text-slate-600">{r.cv}</td>
+                      <td className="py-1.5 text-slate-600">{r.prophylaxie}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       <PrescriptionBuilder

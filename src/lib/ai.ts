@@ -20,9 +20,16 @@ export const AI_MODEL = ((import.meta.env.VITE_AI_MODEL ?? '') as string) || 'z-
 export const AI_FALLBACK_MODEL =
   ((import.meta.env.VITE_AI_FALLBACK_MODEL ?? '') as string) || 'nvidia/nemotron-3-ultra-550b-a55b:free';
 
-export type AiProvider = 'openrouter' | 'gemini' | null;
+/** Modèle texte Groq utilisé en repli inter-fournisseur (gratuit, clé partagée avec Whisper). */
+const GROQ_TEXT_MODEL =
+  ((import.meta.env.VITE_GROQ_TEXT_MODEL ?? '') as string) || 'openai/gpt-oss-120b';
 
-/** OpenRouter prioritaire ; Gemini en secours ; null si rien n'est configuré. */
+export type AiProvider = 'openrouter' | 'gemini' | 'groq' | null;
+
+/**
+ * OpenRouter prioritaire ; Gemini en secours ; Groq en dernier recours (texte
+ * gratuit — même clé que Whisper) ; null si rien n'est configuré.
+ */
 export function getActiveProvider(): AiProvider {
   if (openRouterKey.length > 10 && !openRouterKey.includes('VOTRE')) return 'openrouter';
   if (
@@ -32,6 +39,7 @@ export function getActiveProvider(): AiProvider {
   ) {
     return 'gemini';
   }
+  if (groqKey.length > 10 && !groqKey.includes('VOTRE')) return 'groq';
   return null;
 }
 
@@ -41,6 +49,7 @@ export function getProviderLabel(): string {
   const provider = getActiveProvider();
   if (provider === 'openrouter') return `GLM (${AI_MODEL}) via OpenRouter`;
   if (provider === 'gemini') return 'Google Gemini';
+  if (provider === 'groq') return `${GROQ_TEXT_MODEL} via Groq`;
   return 'Aucun fournisseur IA configuré';
 }
 
@@ -92,6 +101,30 @@ async function openRouterChat(model: string, prompt: string): Promise<string> {
   return content;
 }
 
+/** Appel chat/completions Groq pour la structuration texte (repli inter-fournisseur). */
+async function groqChat(prompt: string): Promise<string> {
+  const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${groqKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: GROQ_TEXT_MODEL,
+      temperature: 0.1,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  }, 30_000);
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 200);
+    throw new Error(`Groq (${GROQ_TEXT_MODEL}) HTTP ${res.status} : ${detail}`);
+  }
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) throw new Error(`Réponse Groq (${GROQ_TEXT_MODEL}) vide (pas de contenu).`);
+  return content;
+}
+
 /**
  * Génère une réponse texte pour un prompt donné, via le fournisseur actif.
  * OpenRouter : modèle principal (GLM) puis repli gratuit automatique en cas
@@ -105,20 +138,40 @@ export async function generateText(prompt: string): Promise<string> {
       return await openRouterChat(AI_MODEL, prompt);
     } catch (primaryError) {
       if (AI_FALLBACK_MODEL && AI_FALLBACK_MODEL !== AI_MODEL) {
-        console.warn('[IA] Modèle principal en échec, repli automatique :', AI_FALLBACK_MODEL, primaryError instanceof Error ? primaryError.message : primaryError);
-        return await openRouterChat(AI_FALLBACK_MODEL, prompt);
+        try {
+          console.warn('[IA] Modèle principal en échec, repli automatique :', AI_FALLBACK_MODEL, primaryError instanceof Error ? primaryError.message : primaryError);
+          return await openRouterChat(AI_FALLBACK_MODEL, prompt);
+        } catch (fallbackError) {
+          console.warn('[IA] Modèle de repli en échec lui aussi :', fallbackError instanceof Error ? fallbackError.message : fallbackError);
+        }
+      }
+      // Repli inter-fournisseur : une clé OpenRouter expirée (401) ou sans
+      // crédits ne doit pas couper la dictée — Groq offre du texte gratuit.
+      if (groqKey.length > 10 && !groqKey.includes('VOTRE')) {
+        console.warn('[IA] Repli inter-fournisseur vers Groq (', GROQ_TEXT_MODEL, ')');
+        return await groqChat(prompt);
       }
       throw primaryError;
     }
   }
 
   if (provider === 'gemini') {
-    const genAI = new GoogleGenerativeAI(geminiKey);
-    const result = await genAI.getGenerativeModel({ model: 'gemini-2.0-flash' }).generateContent(prompt);
-    return result.response.text();
+    try {
+      const genAI = new GoogleGenerativeAI(geminiKey);
+      const result = await genAI.getGenerativeModel({ model: 'gemini-2.0-flash' }).generateContent(prompt);
+      return result.response.text();
+    } catch (geminiError) {
+      if (groqKey.length > 10 && !groqKey.includes('VOTRE')) {
+        console.warn('[IA] Gemini en échec, repli vers Groq (', GROQ_TEXT_MODEL, ')');
+        return await groqChat(prompt);
+      }
+      throw geminiError;
+    }
   }
 
-  throw new Error('Aucun fournisseur IA configuré. Renseignez VITE_OPENROUTER_API_KEY (recommandé) ou VITE_GEMINI_API_KEY dans le fichier .env.');
+  if (provider === 'groq') return await groqChat(prompt);
+
+  throw new Error('Aucun fournisseur IA configuré. Renseignez VITE_OPENROUTER_API_KEY (recommandé), VITE_GEMINI_API_KEY ou VITE_GROQ_API_KEY dans le fichier .env.');
 }
 
 /** Extrait le premier objet JSON d'une réponse IA, même entourée de markdown. */

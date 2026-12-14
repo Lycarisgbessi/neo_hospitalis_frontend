@@ -151,6 +151,24 @@ export function cervicalRescreenInterval(result: CervicalScreening): number | nu
   return 1;
 }
 
+// ── Courbe thermique (G2-263→275) ────────────────────────────────────────────
+
+/**
+ * Règle classique de la courbe thermique : ascension ≥ 0,3 °C au-dessus de la
+ * moyenne des 6 jours précédents, soutenue 3 jours consécutifs → ovulation.
+ * Retourne l'index (0-based) du 1er jour de l'ascension, ou null si monophasique
+ * ou si la série est trop courte (minimum 9 mesures).
+ */
+export function detectOvulationShift(temps: number[]): number | null {
+  if (temps.length < 9) return null;
+  for (let i = 6; i <= temps.length - 3; i++) {
+    const pre = temps.slice(i - 6, i);
+    const mean = pre.reduce((a, b) => a + b, 0) / 6;
+    if (temps[i] >= mean + 0.3 && temps[i + 1] >= mean + 0.3 && temps[i + 2] >= mean + 0.3) return i;
+  }
+  return null;
+}
+
 // ── Codification ICD-10 (G2-286) ─────────────────────────────────────────────
 
 export interface Icd10Code { code: string; label: string; }
