@@ -1,3 +1,4 @@
+import { plannedContactDate, type EpisodeIssue } from '../lib/pregnancy';
 import { PROTOCOL_STEPS } from '../lib/partogramme';
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 
@@ -295,6 +296,24 @@ export const BED_TYPE_LABELS: Record<Bed['type'], string> = {
   lit_reanimation: 'Réanimation',
 };
 
+/**
+ * P1 — Épisode de grossesse (modèle OpenMRS Programs) : la grossesse est un
+ * objet daté avec DPA, calendrier 8 contacts OMS 2016, plan de naissance et issue.
+ */
+export interface PregnancyEpisode {
+  id: string;
+  patientId: string;
+  patientName: string;
+  openedAt: string;
+  ddr?: string;
+  dpa?: string;
+  status: 'active' | 'closed';
+  issue?: EpisodeIssue;
+  closedAt?: string;
+  birthPlan?: { lieu?: string; transport?: string; accompagnant?: string; donneurSang?: string; donneurSangGroupe?: string };
+  linkedBabyIds: string[];
+}
+
 /** Audit GO (partogramme OMS) : une mesure ponctuelle du travail. */
 export type LaborMeasurementKind =
   | 'bcf' | 'ta' | 'pulse' | 'temp' | 'dilatation' | 'station'
@@ -572,6 +591,16 @@ interface AppState {
   toggleProtocolStep: (protocolId: string, stepId: string) => void;
   /** Audit GO : ferme le protocole avec un résultat — archivé au dossier. */
   closeEmergencyProtocol: (protocolId: string, outcome: string) => void;
+  /** P1 : épisodes de grossesse (Program OpenMRS). */
+  pregnancies: PregnancyEpisode[];
+  /** P1 : ouvre un épisode de grossesse (une seule active par patiente). */
+  openPregnancyEpisode: (patientId: string, ddr?: string, dpa?: string) => string | null;
+  /** P1 : met à jour le plan de naissance de l'épisode actif. */
+  updateBirthPlan: (episodeId: string, plan: PregnancyEpisode['birthPlan']) => void;
+  /** P1 : clôt l'épisode avec une issue codée. */
+  closePregnancyEpisode: (episodeId: string, issue: EpisodeIssue) => void;
+  /** P1 : lie un bébé à l'épisode. */
+  linkBabyToPregnancy: (episodeId: string, babyId: string) => void;
   serviceBudgets: ServiceBudgets;
   pharmacyStock: StockItem[];
   hospitalProfile: HospitalProfile;
@@ -792,6 +821,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Audit GO : partogrammes temps réel + protocoles d'urgence chronométrés
   const [labors, setLabors] = useLocalStorage<Labor[]>('hospi_labors', []);
   const [emergencyProtocols, setEmergencyProtocols] = useLocalStorage<EmergencyProtocol[]>('hospi_protocols', []);
+  // P1 : épisodes de grossesse (un actif par patiente)
+  const [pregnancies, setPregnancies] = useLocalStorage<PregnancyEpisode[]>('hospi_pregnancies', []);
   const [serviceBudgets, setServiceBudgets] = useLocalStorage<ServiceBudgets>('hospi_serviceBudgets', defaultServiceBudgets);
   const [pharmacyStock, setPharmacyStock] = useLocalStorage<StockItem[]>('hospi_pharmacyStock', defaultPharmacyStock);
   const [hospitalProfile, setHospitalProfile] = useLocalStorage<HospitalProfile>('hospi_hospitalProfile', defaultHospitalProfile);
@@ -1208,6 +1239,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pushAudit('protocole', `Protocole ${protocol.type} clôturé — ${protocol.patientName} — ${outcome}`);
   };
 
+  // ── P1 : épisodes de grossesse (calendrier OMS 8 contacts) ──
+  const openPregnancyEpisode = (patientId: string, ddr?: string, dpa?: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (!patient) return null;
+    const existing = pregnancies.find(e => e.patientId === patientId && e.status === 'active');
+    if (existing) return existing.id;
+    const fallbackDpa = plannedContactDate(new Date(Date.now() + 280 * 86_400_000).toISOString().slice(0, 10), 40) ?? undefined;
+    const episode: PregnancyEpisode = {
+      id: generateId('GRS'),
+      patientId,
+      patientName: patient.name,
+      openedAt: new Date().toISOString(),
+      ddr: ddr || undefined,
+      dpa: dpa || fallbackDpa,
+      status: 'active',
+      linkedBabyIds: [],
+    };
+    setPregnancies(prev => {
+      if (prev.some(e => e.patientId === patientId && e.status === 'active')) return prev;
+      return [...prev, episode];
+    });
+    pushAudit('grossesse', `Épisode de grossesse ouvert — ${patient.name}${dpa ? ' (DPA ' + dpa + ')' : ''}`);
+    return episode.id;
+  };
+
+  const updateBirthPlan = (episodeId: string, plan: PregnancyEpisode['birthPlan']) => {
+    setPregnancies(prev => prev.map(e => e.id === episodeId ? { ...e, birthPlan: plan } : e));
+  };
+
+  /** P1 : lie un nouveau-né à l'épisode de grossesse. */
+  const linkBabyToPregnancy = (episodeId: string, babyId: string) => {
+    setPregnancies(prev => prev.map(e => e.id === episodeId
+      ? { ...e, linkedBabyIds: e.linkedBabyIds.includes(babyId) ? e.linkedBabyIds : [...e.linkedBabyIds, babyId] }
+      : e));
+  };
+
+  const closePregnancyEpisode = (episodeId: string, issue: EpisodeIssue) => {
+    const episode = pregnancies.find(e => e.id === episodeId);
+    if (!episode) return;
+    setPregnancies(prev => prev.map(e => e.id === episodeId
+      ? { ...e, status: 'closed' as const, issue, closedAt: new Date().toISOString() }
+      : e));
+    const record = {
+      id: generateId('GRS-CLO'),
+      date: new Date().toISOString(),
+      type: 'episode_grossesse',
+      summary: `Épisode de grossesse clôturé — issue : ${issue}`,
+      details: { issue, openedAt: episode.openedAt, closedAt: new Date().toISOString(), babies: episode.linkedBabyIds },
+    };
+    setPatients(prev => prev.map(p => p.id === episode.patientId
+      ? { ...p, medicalRecords: [...(p.medicalRecords || []), record] }
+      : p));
+    pushAudit('grossesse', `Épisode clôturé — ${episode.patientName} — issue : ${issue}`);
+  };
+
   // Fix #9 : gestion des lits d'hospitalisation
   const assignBed = (bedId: string, patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -1394,6 +1480,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       SCHEMA_VERSION_KEY,
       'hospi_isSetup', 'hospi_architectureMode', 'hospi_activeModules', 'hospi_currentUser', 'hospi_users',
       'hospi_patients', 'hospi_consultations', 'hospi_orders', 'hospi_purchaseOrders',
+      'hospi_appointments', 'hospi_beds', 'hospi_audit', 'hospi_labors', 'hospi_protocols', 'hospi_pregnancies',
       'hospi_maintenanceQuotes', 'hospi_payments', 'hospi_serviceBudgets', 'hospi_pharmacyStock', 'hospi_hospitalProfile',
     ];
     keysToRemove.forEach(k => window.localStorage.removeItem(k));
@@ -1418,8 +1505,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     beds, assignBed, releaseBed, archiveOldData,
     auditLog,
     labors, emergencyProtocols,
+    pregnancies,
     openLabor, addLaborMeasurement, closeLabor,
     startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol,
+    openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode,
+    linkBabyToPregnancy,
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,

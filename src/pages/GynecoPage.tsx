@@ -13,6 +13,8 @@ import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsult
 import { computeCpnAlerts, computeAccouchementAlerts, computeDpaFromDdr, computeSaFromDdr, buildPartogramme, checkPartogrammeAlert, nextVatDose, VAT_CALENDAR } from '../lib/maternite';
 import { OBSTETRIC_PACKAGES } from '../context/AppContext';
 import { PROTOCOL_LABELS } from '../lib/partogramme';
+import { useToast } from '../components/Toast';
+import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp } from '../lib/pregnancy';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -95,8 +97,9 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy } = useApp();
   const { registerPage, unregisterPage } = useAI();
+  const toast = useToast();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
   useEffect(() => {
@@ -163,6 +166,27 @@ export default function GynecoPage() {
   const workflow = useConsultationWorkflow(selectedPatientId);
   const { selectedPatient, activePatientOrders, renewableOrders, availableServices, createDictatedOrders, cancelOrder, renewOrder } = workflow;
 
+  // P1 : épisode actif de la patiente sélectionnée
+  const activeEpisode = selectedPatient ? pregnancies.find(e => e.patientId === selectedPatient.id && e.status === 'active') : undefined;
+
+  // P1 : calendrier 8 contacts OMS 2016 de l episode actif (G2-021→055)
+  const contactSchedule = useMemo(() => {
+    if (!activeEpisode?.dpa || !selectedPatient) return [];
+    const cpnContacts = (selectedPatient.history || [])
+      .map(id => consultations.find(c => c.id === id))
+      .filter(c => c && ['cpn', 'suivi'].includes(c.specialtyType ?? ''))
+      .map(c => ({ date: c!.date, specialtyType: c!.specialtyType, specialtyData: c!.specialtyData }));
+    return buildContactSchedule(activeEpisode.dpa, cpnContacts);
+  }, [activeEpisode?.dpa, selectedPatient, consultations]);
+  const contactsDone = countDoneContacts(contactSchedule);
+  const nextCpn = nextContact(contactSchedule);
+
+  // P1 : perdues de vue (G2-024)
+  const pdlv = useMemo(() => lostToFollowUp(
+    pregnancies.filter(e => e.status === 'active'),
+    patients.map(p => ({ id: p.id, name: p.name }))
+  ), [pregnancies, patients]);
+
   // Triage Gyneco Data
   const gynecoTriage = selectedPatient?.gynecoTriage;
 
@@ -188,6 +212,12 @@ export default function GynecoPage() {
   const [accouchement, setAccouchement] = useState({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '', episiotomie: '', dechirure: '' });
   // Audit GO : protocoles d'urgence (S8)
   const [showProtoDialog, setShowProtoDialog] = useState(false);
+  // P1 : plan de naissance (G2-028)
+  const [bpLieu, setBpLieu] = useState('');
+  const [bpTransport, setBpTransport] = useState('');
+  const [bpAccompagnant, setBpAccompagnant] = useState('');
+  const [bpDonneur, setBpDonneur] = useState('');
+  const [bpDonneurGroupe, setBpDonneurGroupe] = useState('');
   // Audit GO : création du dossier nouveau-né lié
   const [newbornName, setNewbornName] = useState('');
   const [newbornGender, setNewbornGender] = useState<'M' | 'F'>('M');
@@ -222,6 +252,11 @@ export default function GynecoPage() {
     updatePatient(selectedPatient.id, {
       childrenIds: [...(selectedPatient.childrenIds || []), baby.id],
     });
+    // P1 : lier le bébé à l'ÉPISODE de grossesse actif
+    const activeEp = pregnancies.find(e => e.patientId === selectedPatient.id && e.status === 'active');
+    if (activeEp) {
+      linkBabyToPregnancy(activeEp.id, baby.id);
+    }
     setNewbornName('');
   };
   
@@ -446,6 +481,20 @@ export default function GynecoPage() {
 
     addConsultation(newConsultation);
 
+    // P1-D : épisode de grossesse — ouverture auto à la CPN 1
+    if (consultType === 'cpn' && cpn.typeCpn.startsWith('CPN 1')) {
+      const hasEp = pregnancies.some(e => e.patientId === selectedPatientId && e.status === 'active');
+      if (!hasEp) {
+        const epId = openPregnancyEpisode(selectedPatientId, cpn.ddr, cpn.dpa);
+        if (epId) toast.success('Épisode de grossesse ouvert — calendrier OMS 8 contacts généré.');
+      }
+    }
+    // P1-D : clôture de l'épisode à l'accouchement (issue codée)
+    if (consultType === 'accouchement') {
+      const activeEp = pregnancies.find(e => e.patientId === selectedPatientId && e.status === 'active');
+      if (activeEp) closePregnancyEpisode(activeEp.id, 'accouchement');
+    }
+
     // Audit GO : forfait obstétrique à la clôture d'un accouchement (VB ou césarienne)
     if (consultType === 'accouchement') {
       const mode = (accouchement.mode || '').toLowerCase();
@@ -562,6 +611,17 @@ export default function GynecoPage() {
           </h2>
           <Badge variant="outline">{myPatients.length}</Badge>
         </div>
+          {/* P1 : perdues de vue (G2-024) — relance des CPN en retard */}
+          {pdlv.length > 0 && (
+            <div className='p-3 bg-red-50 border border-red-200 rounded-xl space-y-1.5'>
+              <p className="text-xs font-bold text-red-800">⚠ Perdues de vue — CPN à relancer ({pdlv.length})</p>
+              {pdlv.slice(0, 5).map(l => (
+                <p key={l.patientId} className='text-xs text-red-700 font-medium truncate'>
+                  {l.patientName} — {l.lateDays} j de retard
+                </p>
+              ))}
+            </div>
+          )}
         
         <div className="space-y-3 overflow-y-auto max-h-[calc(100vh-140px)] pr-2">
           {medecinHorsService ? (
@@ -689,6 +749,18 @@ export default function GynecoPage() {
                 </div>
               </div>
             </CardHeader>
+
+            {/* P1 : bandeau épisode de grossesse + compteur OMS */}
+            {activeEpisode && (
+              <div className="px-6 py-3 bg-purple-600 text-white flex flex-wrap items-center gap-3">
+                <span className="text-sm font-bold">🤰 Épisode de grossesse actif</span>
+                <span className='text-xs bg-white/20 px-2 py-0.5 rounded-full'>DPA : {activeEpisode.dpa ? new Date(activeEpisode.dpa).toLocaleDateString('fr-FR') : '—'}</span>
+                <span className='text-xs bg-white/20 px-2 py-0.5 rounded-full'>{contactsDone}/8 contacts OMS</span>
+                {nextCpn && nextCpn.plannedDate && (
+                  <span className='text-xs bg-white/20 px-2 py-0.5 rounded-full'>Prochain : contact {nextCpn.contact} ({nextCpn.sa} SA) — {new Date(nextCpn.plannedDate).toLocaleDateString('fr-FR')}</span>
+                )}
+              </div>
+            )}
 
             {/* Audit GO : choix du protocole d'urgence */}
             {showProtoDialog && (
@@ -1005,6 +1077,74 @@ export default function GynecoPage() {
                                   </div>
                                   <div className="mt-3"><label className="text-xs font-semibold text-slate-500 block mb-1">Compte-rendu Écho</label><Textarea value={cpn.echo} onChange={e=>setCpn({...cpn, echo: e.target.value})} className="min-h-[60px] bg-white"/></div>
                                </div>
+
+                               {/* P1 : calendrier 8 contacts OMS 2016 (G2-021) */}
+                               {activeEpisode && contactSchedule.length > 0 && (
+                                 <div className="p-4 bg-white rounded-lg border border-purple-200 space-y-2">
+                                   <h4 className="text-sm font-bold text-purple-900 flex items-center justify-between">
+                                     <span>Calendrier OMS 2016 — 8 contacts</span>
+                                     <span className="text-xs font-semibold text-purple-700">{contactsDone}/8 contacts</span>
+                                   </h4>
+                                   <div className="overflow-x-auto">
+                                     <table className="w-full text-xs">
+                                       <thead>
+                                         <tr className="text-left text-slate-500 border-b border-slate-200">
+                                           <th className="py-1 pr-2 font-semibold">Contact</th>
+                                           <th className="py-1 pr-2 font-semibold">SA</th>
+                                           <th className="py-1 pr-2 font-semibold">Date prévue</th>
+                                           <th className="py-1 font-semibold">Statut</th>
+                                         </tr>
+                                       </thead>
+                                       <tbody>
+                                         {contactSchedule.map(r => (
+                                           <tr key={r.contact} className="border-b border-slate-100 last:border-0">
+                                             <td className="py-1 pr-2 font-bold text-purple-800">CPN {r.contact}</td>
+                                             <td className="py-1 pr-2">{r.sa} SA</td>
+                                             <td className='py-1 pr-2'>{r.plannedDate ? new Date(r.plannedDate).toLocaleDateString('fr-FR') : '—'}</td>
+                                             <td className="py-1">
+                                             {r.status === 'done' && <span className='text-emerald-700 font-semibold'>✓ Honorée</span>}
+                                             {r.status === 'late' && <span className='text-red-600 font-bold'>⚠ En retard</span>}
+                                             {r.status === 'upcoming' && <span className='text-sky-600 font-medium'>À venir</span>}
+                                             </td>
+                                           </tr>
+                                         ))}
+                                       </tbody>
+                                     </table>
+                                   </div>
+                                 </div>
+                               )}
+
+                               {/* P1 : plan de naissance (G2-028) */}
+                               {activeEpisode && (
+                                 <div className="p-4 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
+                                   <h4 className="text-sm font-bold text-amber-900 flex items-center justify-between">
+                                     <span>Plan de naissance</span>
+                                     <button type='button' className='text-[11px] font-semibold text-amber-700 hover:text-amber-900 underline'
+                                       onClick={() => {
+                                         if (!activeEpisode) return;
+                                         updateBirthPlan(activeEpisode.id, {
+                                           lieu: bpLieu || activeEpisode.birthPlan?.lieu,
+                                           transport: bpTransport || activeEpisode.birthPlan?.transport,
+                                           accompagnant: bpAccompagnant || activeEpisode.birthPlan?.accompagnant,
+                                           donneurSang: bpDonneur || activeEpisode.birthPlan?.donneurSang,
+                                           donneurSangGroupe: bpDonneurGroupe || activeEpisode.birthPlan?.donneurSangGroupe,
+                                         });
+                                         setBpLieu(''); setBpTransport(''); setBpAccompagnant(''); setBpDonneur(''); setBpDonneurGroupe('');
+                                       }}>
+                                       Enregistrer le plan
+                                     </button>
+                                   </h4>
+                                   <div className="grid grid-cols-2 gap-2">
+                                     <Input value={bpLieu} onChange={e => setBpLieu(e.target.value)} placeholder='Lieu souhaité' className='bg-white text-sm' />
+                                     <Input value={bpTransport} onChange={e => setBpTransport(e.target.value)} placeholder='Transport' className='bg-white text-sm' />
+                                     <Input value={bpAccompagnant} onChange={e => setBpAccompagnant(e.target.value)} placeholder='Accompagnant(e)' className='bg-white text-sm' />
+                                     <div className="flex gap-1">
+                                       <Input value={bpDonneur} onChange={e => setBpDonneur(e.target.value)} placeholder='Donneur de sang' className='bg-white text-sm' />
+                                       <Input value={bpDonneurGroupe} onChange={e => setBpDonneurGroupe(e.target.value)} placeholder="Groupe" className="bg-white text-sm w-24" />
+                                     </div>
+                                   </div>
+                                 </div>
+                               )}
 
                                {/* Audit GO : alertes cliniques obstétricales temps réel */}
                                {cpnAlerts.length > 0 && (
