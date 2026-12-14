@@ -15,7 +15,7 @@ import { OBSTETRIC_PACKAGES } from '../context/AppContext';
 import { PROTOCOL_LABELS } from '../lib/partogramme';
 import { useToast } from '../components/Toast';
 import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp } from '../lib/pregnancy';
-import { searchIcd10, type Icd10Code } from '../lib/programmes';
+import { searchIcd10, type Icd10Code, ptmeOrders, prophylaxieNourrisson, PTME_BABY_SCHEDULE, cervicalRecommendation, PF_METHODS } from '../lib/programmes';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -213,6 +213,15 @@ export default function GynecoPage() {
   const [accouchement, setAccouchement] = useState({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '', episiotomie: '', dechirure: '' });
   // Audit GO : protocoles d'urgence (S8)
   const [showProtoDialog, setShowProtoDialog] = useState(false);
+  // P2 : PTME — statut VIH de la patiente et suivi
+  const [vihStatut, setVihStatut] = useState<'pos' | 'neg' | 'inconnu'>('inconnu');
+  const [ptmeRegimen, setPtmeRegimen] = useState('');
+  const [ptmeCv, setPtmeCv] = useState('');
+  const [ptmeAllaitement, setPtmeAllaitement] = useState(true);
+  // P2 : PF avancée — méthode et suivi
+  const [pfMethodeId, setPfMethodeId] = useState('');
+  // P2 : oncologie — screening col
+  const [screeningResult, setScreeningResult] = useState('');
   // P1 : plan de naissance (G2-028)
   const [bpLieu, setBpLieu] = useState('');
   const [bpTransport, setBpTransport] = useState('');
@@ -1151,6 +1160,50 @@ export default function GynecoPage() {
                                    </div>
                                  </div>
                                )}
+
+                               {/* P2 : PTME (G2-226→240) — gestion VIH+ pendant la grossesse */}
+                               <div className="p-4 bg-white rounded-lg border border-cyan-200 space-y-2">
+                                 <h4 className="text-sm font-bold text-cyan-900 flex items-center justify-between">
+                                   <span>🧬 PTME — Prévention de la Transmission Mère-Enfant</span>
+                                 </h4>
+                                 <div className="flex flex-wrap gap-2">
+                                   {(['neg', 'pos', 'inconnu'] as const).map(st => (
+                                     <button key={st} type="button"
+                                       onClick={() => setVihStatut(st)}
+                                       className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors ${vihStatut === st ? 'bg-cyan-600 text-white border-cyan-600' : 'bg-white text-cyan-700 border-cyan-200 hover:bg-cyan-50'}`}>
+                                       {st === 'pos' ? 'VIH+' : st === 'neg' ? 'VIH−' : 'Inconnu'}
+                                     </button>
+                                   ))}
+                                 </div>
+                                 {vihStatut === 'pos' && (
+                                   <div className="pt-2 space-y-2">
+                                     <p className="text-xs font-bold text-cyan-800">Ordres PTME auto-générés :</p>
+                                     <div className="flex flex-wrap gap-1">
+                                       {ptmeOrders('pos').map(ord => (
+                                         <span key={ord} className="text-xs bg-cyan-50 text-cyan-700 px-2 py-0.5 rounded border border-cyan-200">{ord}</span>
+                                       ))}
+                                     </div>
+                                     <div className="grid grid-cols-2 gap-2">
+                                       <Input value={ptmeCv} onChange={e => setPtmeCv(e.target.value)} placeholder="Charge virale (copies/ml)" className="bg-white text-sm" />
+                                       <Input value={ptmeRegimen} onChange={e => setPtmeRegimen(e.target.value)} placeholder="TAR: TDF+3TC+DTG" className="bg-white text-sm" />
+                                     </div>
+                                     <div>
+                                       <label className="text-xs font-semibold text-slate-500 block mb-1">Prophylaxie du nourrisson</label>
+                                       <p className="text-xs bg-cyan-50 px-2 py-1.5 rounded border border-cyan-200 text-cyan-800 font-medium">
+                                         {prophylaxieNourrisson(!ptmeCv || parseInt(ptmeCv) > 50, ptmeAllaitement)}
+                                       </p>
+                                     </div>
+                                     <div className="overflow-x-auto">
+                                       <p className="text-xs font-semibold text-cyan-800 mb-1">Suivi du nourrisson :</p>
+                                       <div className="flex flex-wrap gap-1">
+                                         {PTME_BABY_SCHEDULE.map(t => (
+                                           <span key={t.age} className="text-xs bg-slate-50 text-slate-600 px-2 py-0.5 rounded border border-slate-200">{t.label} — {t.age}</span>
+                                         ))}
+                                       </div>
+                                     </div>
+                                   </div>
+                                 )}
+                               </div>
 
                                {/* Audit GO : alertes cliniques obstétricales temps réel */}
                                {cpnAlerts.length > 0 && (
