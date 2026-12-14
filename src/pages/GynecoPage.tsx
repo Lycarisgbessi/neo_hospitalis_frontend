@@ -12,6 +12,7 @@ import { MedicalDictation, DictatedOrders, formatMedication } from '../component
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
 import { computeCpnAlerts, computeAccouchementAlerts, computeDpaFromDdr, computeSaFromDdr, buildPartogramme, checkPartogrammeAlert, nextVatDose, VAT_CALENDAR } from '../lib/maternite';
 import { OBSTETRIC_PACKAGES } from '../context/AppContext';
+import { PROTOCOL_LABELS } from '../lib/partogramme';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -94,7 +95,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -185,9 +186,20 @@ export default function GynecoPage() {
   
   // Accouchement State
   const [accouchement, setAccouchement] = useState({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '', episiotomie: '', dechirure: '' });
+  // Audit GO : protocoles d'urgence (S8)
+  const [showProtoDialog, setShowProtoDialog] = useState(false);
   // Audit GO : création du dossier nouveau-né lié
   const [newbornName, setNewbornName] = useState('');
   const [newbornGender, setNewbornGender] = useState<'M' | 'F'>('M');
+
+  // Audit GO (G2-289) : certificat de naissance imprimable
+  const printBirthCertificate = () => {
+    if (!selectedPatient) return;
+    const win = window.open('', '_blank', 'width=620,height=800');
+    if (!win) return;
+    win.document.write(`<html lang="fr"><head><meta charset="utf-8"><title>Certificat de naissance</title><style>body{font-family:Georgia,serif;padding:40px;color:#1e293b}.head{text-align:center;border-bottom:3px double #1e293b;padding-bottom:12px;margin-bottom:28px}.head h1{margin:4px 0;font-size:22px;letter-spacing:2px;text-transform:uppercase}h2{text-align:center;font-size:18px;margin:20px 0 26px;letter-spacing:3px;text-transform:uppercase}.field{display:flex;justify-content:space-between;border-bottom:1px solid #cbd5e1;padding:8px 2px;font-size:15px}.field b{font-weight:700}.foot{margin-top:50px;display:flex;justify-content:space-between;font-size:13px}.sig{border-top:1px solid #1e293b;width:220px;text-align:center;padding-top:4px}</style></head><body><div class="head"><h1>${hospitalProfile.name}</h1><div>${hospitalProfile.city} — République de Guinée</div></div><h2>Certificat de Naissance</h2><div class="field"><span>Mère</span><b>${selectedPatient.name}</b></div><div class="field"><span>Dossier maternel</span><b>${selectedPatient.id}</b></div><div class="field"><span>Date et heure de naissance</span><b>${accouchement.dateNaissance ? new Date(accouchement.dateNaissance).toLocaleString('fr-FR') : '—'}</b></div><div class="field"><span>Sexe de l'enfant</span><b>${accouchement.sexe === 'M' ? 'Masculin' : accouchement.sexe === 'F' ? 'Féminin' : accouchement.sexe || '—'}</b></div><div class="field"><span>Poids de naissance</span><b>${accouchement.poidsNouveauNe || '—'} g</b></div><div class="field"><span>Score d'Apgar</span><b>${accouchement.apgar || '—'}</b></div><div class="field"><span>Mode d'accouchement</span><b>${accouchement.mode || '—'}</b></div><div class="field"><span>Lieu de naissance</span><b>${hospitalProfile.name}, ${hospitalProfile.city}</b></div><div class="field"><span>Déclarant(e)</span><b>${currentUser?.name ?? ''}</b></div><div class="foot"><div>Fait à ${hospitalProfile.city}, le ${new Date().toLocaleDateString('fr-FR')}</div><div class="sig">Signature et cachet</div></div><script>window.onload=()=>{window.print();}</script></body></html>`);
+    win.document.close();
+  };
 
   // Audit GO : création du dossier du nouveau-né, LIÉ à la mère (linkedPatientId + childrenIds)
   const createBabyRecord = () => {
@@ -635,6 +647,18 @@ export default function GynecoPage() {
                         <CheckCircle2 className="w-4 h-4 mr-1.5" /> Sortir de l'hôpital
                       </Button>
                     )}
+                    {/* Audit GO : protocoles d'urgence (S8) */}
+                    {selectedPatient.status !== 'deceased' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-xl border-red-300 text-red-700 hover:bg-red-50 font-bold"
+                        onClick={() => setShowProtoDialog(v => !v)}
+                      >
+                        <AlertTriangle className="w-4 h-4 mr-1.5" /> Protocole d'urgence
+                      </Button>
+                    )}
                     {/* Audit GO : déclaration de décès (maternel / mort-né) */}
                     {selectedPatient.status !== 'deceased' && (
                       <Button
@@ -650,6 +674,12 @@ export default function GynecoPage() {
                           const note = window.prompt("Note / cause (optionnel) :", "");
                           if (window.confirm("Déclarer le décès de " + selectedPatient.name + " (" + norm + ") ? Action tracée au dossier.")) {
                             declareDeath(selectedPatient.id, norm as 'maternel' | 'mort-ne' | 'autre', note ?? undefined);
+                            // Audit GO (G2-290) : certificat de décès imprimable
+                            const w = window.open('', '_blank', 'width=620,height=800');
+                            if (w) {
+                              w.document.write(`<html lang="fr"><head><meta charset="utf-8"><title>Certificat de décès</title><style>body{font-family:Georgia,serif;padding:40px;color:#1e293b}.head{text-align:center;border-bottom:3px double #1e293b;padding-bottom:12px;margin-bottom:28px}.head h1{margin:4px 0;font-size:22px;letter-spacing:2px;text-transform:uppercase}h2{text-align:center;font-size:18px;margin:20px 0 26px;letter-spacing:3px;text-transform:uppercase}.field{display:flex;justify-content:space-between;border-bottom:1px solid #cbd5e1;padding:8px 2px;font-size:15px}.field b{font-weight:700}.foot{margin-top:50px;display:flex;justify-content:space-between;font-size:13px}.sig{border-top:1px solid #1e293b;width:220px;text-align:center;padding-top:4px}</style></head><body><div class="head"><h1>${hospitalProfile.name}</h1><div>${hospitalProfile.city} — République de Guinée</div></div><h2>Certificat de Décès</h2><div class="field"><span>Nom du/de la défunt(e)</span><b>${selectedPatient.name}</b></div><div class="field"><span>Dossier</span><b>${selectedPatient.id}</b></div><div class="field"><span>Type de décès</span><b>${norm === 'maternel' ? 'Décès maternel' : norm === 'mort-ne' ? 'Mort-né' : 'Autre'}</b></div><div class="field"><span>Date et heure</span><b>${new Date().toLocaleString('fr-FR')}</b></div><div class="field"><span>Cause / note</span><b>${note || '—'}</b></div><div class="field"><span>Médecin déclarant</span><b>${currentUser?.name ?? ''}</b></div><div class="foot"><div>Fait à ${hospitalProfile.city}, le ${new Date().toLocaleDateString('fr-FR')}</div><div class="sig">Signature et cachet</div></div><script>window.onload=()=>{window.print();}</script></body></html>`);
+                              w.document.close();
+                            }
                           }
                         }}
                       >
@@ -659,6 +689,66 @@ export default function GynecoPage() {
                 </div>
               </div>
             </CardHeader>
+
+            {/* Audit GO : choix du protocole d'urgence */}
+            {showProtoDialog && (
+              <div className="px-6 py-3 bg-red-50 border-b-2 border-red-200 space-y-2">
+                <p className="text-sm font-bold text-red-800">Démarrer un protocole d'urgence pour {selectedPatient.name} :</p>
+                <div className="flex flex-wrap gap-2">
+                  {(Object.keys(PROTOCOL_LABELS) as ('eclampsie' | 'hpp' | 'dystocie' | 'cordon' | 'sepsis')[]).map(t => (
+                    <button key={t} type="button"
+                      className="px-3 py-2 rounded-xl border-2 border-red-300 bg-white text-red-700 text-sm font-bold hover:bg-red-100 transition-colors"
+                      onClick={() => { startEmergencyProtocol(selectedPatient.id, t); setShowProtoDialog(false); }}>
+                      🚨 {PROTOCOL_LABELS[t]}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="text-xs text-slate-400 underline" onClick={() => setShowProtoDialog(false)}>Annuler</button>
+              </div>
+            )}
+
+            {/* Audit GO : bandeau protocole actif */}
+            {(() => {
+              const activeProtos = emergencyProtocols.filter(p => p.patientId === selectedPatient.id && !p.closedAt);
+              if (activeProtos.length === 0) return null;
+              return (
+                <div className="px-6 py-3 bg-red-600 text-white animate-pulse">
+                  <p className="text-sm font-bold flex items-center">
+                    <AlertTriangle className="w-4 h-4 mr-2" />
+                    PROTOCOLE ACTIF — {activeProtos.map(p => `${PROTOCOL_LABELS[p.type]} (${Math.round((Date.now() - new Date(p.startedAt).getTime()) / 60000)} min)`).join(' • ')}
+                  </p>
+                  {activeProtos.map(p => (
+                    <div key={p.id} className="mt-2 space-y-1">
+                      {p.steps.map(st => (
+                        <button key={st.id} type="button"
+                          onClick={() => toggleProtocolStep(p.id, st.id)}
+                          className={`w-full text-left text-xs px-3 py-1.5 rounded-lg border transition-colors ${st.doneAt ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-red-500 border-red-300 text-white hover:bg-red-400'}`}>
+                          {st.doneAt ? '✅' : '⬜'} {st.label} {st.doneAt && <span className="opacity-70">({new Date(st.doneAt).toLocaleTimeString('fr-FR')})</span>}
+                        </button>
+                      ))}
+                      <button type="button"
+                        onClick={() => {
+                          const outcome = window.prompt('Résultat du protocole (ex : stabilisée, transférée, near-miss, décès) :', 'stabilisée');
+                          if (outcome) {
+                            closeEmergencyProtocol(p.id, outcome);
+                            const cert = window.confirm('Imprimer le certificat / trace du protocole ?');
+                            if (cert) {
+                              const w = window.open('', '_blank', 'width=620,height=700');
+                              if (w) {
+                                w.document.write(`<html><head><title>Protocole ${p.type}</title><style>body{font-family:Georgia,serif;padding:40px} .step{margin:6px 0;font-size:14px} .done{color:#047857}</style></head><body><h2>Protocole — ${PROTOCOL_LABELS[p.type]}</h2><p><b>Patient(e) :</b> ${p.patientName}</p><p><b>Début :</b> ${new Date(p.startedAt).toLocaleString('fr-FR')}</p><p><b>Résultat :</b> ${outcome}</p><hr>${p.steps.map(st => `<p class="step ${st.doneAt ? 'done' : ''}">${st.doneAt ? '✅' : '⬜'} ${st.label} ${st.doneAt ? '— ' + new Date(st.doneAt).toLocaleTimeString('fr-FR') : ''}</p>`).join('')}<hr><p><b>Opérateur :</b> ${currentUser?.name ?? ''}</p></body></html>`);
+                                w.document.close();
+                              }
+                            }
+                          }
+                        }}
+                        className="w-full mt-2 text-xs font-bold bg-white text-red-700 px-3 py-1.5 rounded-lg hover:bg-red-50">
+                        Clôturer le protocole
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
 
             <CardContent className="p-0 flex-1 flex flex-col">
               <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
@@ -1045,6 +1135,7 @@ export default function GynecoPage() {
                                        <option value="M">Masculin</option><option value="F">Féminin</option>
                                      </select>
                                      <Button type="button" size="sm" className="bg-emerald-600 hover:bg-emerald-700" onClick={createBabyRecord}>Créer le dossier</Button>
+                                     <Button type="button" size="sm" variant="outline" className="border-emerald-300 text-emerald-700 hover:bg-emerald-50" onClick={printBirthCertificate}>Certificat de naissance</Button>
                                    </div>
                                    <p className="text-[11px] text-slate-500">Le bébé est lié à {selectedPatient?.name} (linkedPatientId) et orienté vers la Pédiatrie.</p>
                                    {(selectedPatient?.childrenIds || []).length > 0 && (

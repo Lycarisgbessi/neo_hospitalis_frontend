@@ -210,7 +210,10 @@ await b.clickBtn("Enregistrer une intervention"); await b.sleep(600);
 await b.setVal(`document.getElementById('bloc-intervention')`, "Césarienne — présentation siège");
 await b.setVal(`document.getElementById('bloc-anesth')`, "Dr Keïta (rachianesthésie)");
 await b.setVal(`document.getElementById('bloc-cr')`, "Extraction facile, pertes 600 ml, comptes complets.");
-await b.clickBtn("Archiver l'intervention"); await b.sleep(900);
+// Checklist OMS désormais BLOQUANTE — compléter les 3 phases avant archivage (NIV.2)
+await b.evalP(`(() => { const cbs=[...document.querySelectorAll('input[type=checkbox]')].filter(c=>c.closest('div')?.parentElement?.className.includes('rounded-xl')); cbs.forEach(c=>{ if(!c.checked) c.click(); }); return cbs.length; })()`);
+await b.sleep(400);
+await b.clickBtn("Archiver"); await b.sleep(900);
 const opRecord = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.name==='GO-Bloc'); return JSON.stringify({ops: (p?.medicalRecords||[]).filter(r=>r.type==='operation').length, types: (p?.medicalRecords||[]).map(r=>r.type).join(',')}); })()`);
 step("G-177", "Compte-rendu opératoire archivé (type 'operation')", opRecord.includes('"ops":1'), opRecord.slice(0,120));
 

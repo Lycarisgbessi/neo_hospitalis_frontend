@@ -453,8 +453,10 @@
 
 | Priorité | Chantier | Scénarios |
 |---|---|---|
-| 🔴 P0 — sécurité du soin | Partogramme temps réel complet (S6) + protocoles urgence cochables (S8) + checklist OMS bloc (S9) | G2-126→160, 171→200 |
-| 🔴 P0 — registres réglementaires | Certificat de naissance (G2-289), certificat de décès (G2-290), registre MDSR/near-miss (G2-294/296) | |
+| ✅ **CORRIGÉ** | **Partogramme temps réel** (/salle-naissance) : session par parturiente, saisie chevet 13 types, graphique OMS lignes alerte/action, timers, durées de phase, clôture → CR + bébé lié + forfait | G2-126→160 |
+| ✅ **CORRIGÉ** | **Protocoles d'urgence** : 5 protocoles chronométrés (éclampsie + garde MgSO4, HPP escalier, dystocie, cordon, sepsis) + bandeau actif + archivage | G2-171→185 |
+| ✅ **CORRIGÉ** | **Checklist OMS bloquante** au bloc : Sign In / Time Out / Sign Out (16 items), comptage, sang, archivage refusé si incomplète | G2-186→200 |
+| ✅ **CORRIGÉ** | **Certificats officiels** : naissance (depuis accouchement + partogramme) et décès — imprimables | G2-289, G2-290 |
 | 🟠 P1 — continuité de suivi | Épisode de grossesse + calendrier 8 contacts (S1/S2) + PDLV + relances | G2-001→055 |
 | 🟠 P1 — biométrie & risque | Écho structurée + EFW Hadlock + courbes percentiles + score de risque global (S4/S5) | G2-086→125 |
 | 🟡 P2 — programmes spécifiques | PTME (S11), SGBV (S12), infertilité (S14), oncologie (S15) | |

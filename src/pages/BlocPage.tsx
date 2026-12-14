@@ -31,6 +31,39 @@ export default function BlocPage() {
   const [anesthesiste, setAnesthesiste] = useState('');
   const [crOp, setCrOp] = useState('');
   const [open, setOpen] = useState(false);
+  // Audit GO (G2-186→190) : checklist OMS de sécurité chirurgicale — 3 phases bloquantes
+  const WHO_CHECKLIST: Record<string, string[]> = {
+    signIn: [
+      'Identité, site, intervention et consentement confirmés',
+      'Site marqué ou non applicable',
+      'Anesthésie sécurisée et machine vérifiée',
+      'Perte de sang prévue > 500 ml ? Deux voies / plan',
+      'Allergies connues ?',
+      'Difficultés potentielles des voies aériennes / aspiration ?',
+      "Risque d'induction difficile ? Jeûne confirmé ?",
+    ],
+    timeOut: [
+      'Équipe introduite (nom + fonction)',
+      'Patiente, intervention et site confirmés verbalement',
+      'Antibiothérapie prophylactique administrée < 60 min',
+      'Imagerie essentielle affichée ?',
+      'Événements critiques anticipés (pertes, anesthésie…)',
+    ],
+    signOut: [
+      'Compte compresses et aiguilles confirmé',
+      'Spécimens étiquetés (lecture à voix haute)',
+      "Problèmes d'équipement à signaler ?",
+      'Points clés de la prise en charge post-op revus',
+    ],
+  };
+  const [checklist, setChecklist] = useState<Record<string, boolean>>({});
+  const [counts, setCounts] = useState({ initial: '', beforeClose: '' });
+  const [blood, setBlood] = useState({ requested: '', reserved: '', received: '' });
+  const [incisionTime, setIncisionTime] = useState('');
+
+  const toggleCheck = (phase: string, i: number) => setChecklist(c => ({ ...c, [`${phase}-${i}`]: !c[`${phase}-${i}`] }));
+  const phaseComplete = (phase: string) => (WHO_CHECKLIST as Record<string, string[]>)[phase].every((_, i) => checklist[`${phase}-${i}`]);
+  const allPhasesComplete = ['signIn', 'timeOut', 'signOut'].every(ph => phaseComplete(ph));
 
   const target = maternitePatients.find(p => p.id === targetId);
   const forfaitCesarienne = targetId ? orders.find(o => o.patientId === targetId && o.type === 'forfait') : null;
@@ -38,6 +71,11 @@ export default function BlocPage() {
   const handleSave = () => {
     if (!target || !intervention.trim() || !operateur.trim()) {
       toast.info('Patiente, intervention et opérateur sont obligatoires.');
+      return;
+    }
+    // Audit GO (G2-189) : checklist OMS bloquante — les 3 phases obligatoires
+    if (!allPhasesComplete) {
+      toast.info('Checklist OMS incomplète — les 3 phases (Sign In, Time Out, Sign Out) doivent être validées.');
       return;
     }
     const record = {
@@ -52,6 +90,13 @@ export default function BlocPage() {
         anesthesiste,
         crOp,
         bloc: 'Bloc obstétrique',
+        checklist: Object.fromEntries(Object.entries(WHO_CHECKLIST).map(([phase, items]) => [
+          phase,
+          items.map((label, i) => ({ label, doneAt: checklist[`${phase}-${i}`] ? new Date().toISOString() : undefined })),
+        ])),
+        counts,
+        blood,
+        incisionTime,
       },
     };
     updatePatient(target.id, { medicalRecords: [...(target.medicalRecords || []), record] });
@@ -90,7 +135,7 @@ export default function BlocPage() {
                     <div className="flex items-center gap-2 shrink-0">
                       {hasOp && <Badge variant="success">Opérée</Badge>}
                       {forfaitCesarienne && <Badge variant="info">Forfait césarienne en attente</Badge>}
-                      <Button size="sm" className="bg-cyan-600 hover:bg-cyan-700" onClick={() => { setTargetId(p.id); setOpen(true); }}>
+                      <Button size="sm" className="bg-cyan-600 hover:bg-cyan-700" onClick={() => { setTargetId(p.id); setOpen(true); setChecklist({}); setCounts({ initial: '', beforeClose: '' }); setBlood({ requested: '', reserved: '', received: '' }); setIncisionTime(''); }}>
                         <UserCog className="w-4 h-4 mr-1.5" /> Enregistrer une intervention
                       </Button>
                     </div>
@@ -130,10 +175,62 @@ export default function BlocPage() {
             <Textarea id="bloc-cr" value={crOp} onChange={e => setCrOp(e.target.value)} placeholder="Technique, suites immédiates, pertes sanguines, comptes…" className="min-h-[100px]" />
           </div>
         </div>
+        {/* Audit GO : checklist OMS de sécurité chirurgicale — 3 phases bloquantes */}
+        <div className="px-6 pb-4 space-y-3 max-h-[40vh] overflow-y-auto">
+          {(['signIn', 'timeOut', 'signOut'] as const).map(phase => {
+            const titles = { signIn: '✅ Sign In — avant induction', timeOut: '⏱️ Time Out — avant incision', signOut: '🏁 Sign Out — avant sortie de salle' };
+            const items = (WHO_CHECKLIST as Record<string, string[]>)[phase];
+            const complete = phaseComplete(phase);
+            return (
+              <div key={phase} className={`p-3 rounded-xl border ${complete ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'}`}>
+                <p className="text-sm font-bold flex items-center justify-between">
+                  <span>{titles[phase]}</span>
+                  {complete ? <Badge variant="success">Validée</Badge> : <Badge variant="warning">En cours</Badge>}
+                </p>
+                <div className="mt-2 space-y-1">
+                  {items.map((label, i) => (
+                    <label key={i} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" checked={!!checklist[`${phase}-${i}`]} onChange={() => toggleCheck(phase, i)} className="w-4 h-4 rounded text-cyan-600" />
+                      <span className={checklist[`${phase}-${i}`] ? 'line-through text-slate-400' : ''}>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="bloc-counts-i" className="text-xs font-semibold text-slate-500 block mb-1">Compte initial</label>
+              <Input id="bloc-counts-i" value={counts.initial} onChange={e => setCounts({ ...counts, initial: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="bloc-counts-c" className="text-xs font-semibold text-slate-500 block mb-1">Compte avant fermeture</label>
+              <Input id="bloc-counts-c" value={counts.beforeClose} onChange={e => setCounts({ ...counts, beforeClose: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="bloc-incision" className="text-xs font-semibold text-slate-500 block mb-1">Heure d'incision</label>
+              <Input id="bloc-incision" type="time" value={incisionTime} onChange={e => setIncisionTime(e.target.value)} />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="bloc-blood-r" className="text-xs font-semibold text-slate-500 block mb-1">Sang demandé</label>
+              <Input id="bloc-blood-r" type="number" min="0" value={blood.requested} onChange={e => setBlood({ ...blood, requested: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="bloc-blood-res" className="text-xs font-semibold text-slate-500 block mb-1">Réservé</label>
+              <Input id="bloc-blood-res" type="number" min="0" value={blood.reserved} onChange={e => setBlood({ ...blood, reserved: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="bloc-blood-rec" className="text-xs font-semibold text-slate-500 block mb-1">Transfusé</label>
+              <Input id="bloc-blood-rec" type="number" min="0" value={blood.received} onChange={e => setBlood({ ...blood, received: e.target.value })} />
+            </div>
+          </div>
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>Annuler</Button>
-          <Button className="bg-cyan-600 hover:bg-cyan-700" onClick={handleSave}>
-            <Scissors className="w-4 h-4 mr-2" /> Archiver l'intervention
+          <Button className="bg-cyan-600 hover:bg-cyan-700" onClick={handleSave} disabled={!allPhasesComplete}>
+            <Scissors className="w-4 h-4 mr-2" /> {allPhasesComplete ? 'Archiver' : 'Checklist incomplète'}
           </Button>
         </DialogFooter>
       </Dialog>

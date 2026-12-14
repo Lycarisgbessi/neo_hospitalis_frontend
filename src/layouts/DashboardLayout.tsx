@@ -93,6 +93,7 @@ export default function DashboardLayout() {
       items.push({ path: '/reception', label: 'Réception', icon: Users });
       items.push({ path: '/doctor', label: 'Médecin Général', icon: Activity });
       if (activeModules.gynecologie) items.push({ path: '/gyneco', label: 'Gynécologie', icon: Baby });
+      if (activeModules.gynecologie) items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
       if (activeModules.pediatrie) items.push({ path: '/pediatrie', label: 'Pédiatrie', icon: Baby });
       items.push({ path: '/infirmier', label: 'Infirmier', icon: Syringe });
       items.push({ path: '/bloc', label: 'Bloc Opératoire', icon: Syringe });
@@ -111,11 +112,11 @@ export default function DashboardLayout() {
       if (currentUser.service === 'gynecologie') {
         items.push({ path: '/gyneco', label: 'Gynéco-Obstétrique', icon: Users });
         items.push({ path: '/doctor', label: 'Consult. Générales', icon: Activity });
+        items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
+        items.push({ path: '/bloc', label: 'Bloc Opératoire', icon: Syringe });
       } else if (currentUser.service === 'pediatrie') {
         items.push({ path: '/pediatrie', label: 'Pédiatrie', icon: Baby });
         items.push({ path: '/doctor', label: 'Consult. Générales', icon: Activity });
-      } else if (currentUser.service === 'gynecologie') {
-        items.push({ path: '/bloc', label: 'Bloc Opératoire', icon: Syringe });
       } else {
         items.push({ path: '/doctor', label: 'Consultations', icon: Activity });
         if (activeModules.gynecologie) items.push({ path: '/gyneco', label: 'Gynéco-Obstétrique', icon: Users });
@@ -125,6 +126,7 @@ export default function DashboardLayout() {
     } else if (currentUser.role === 'infirmier' || currentUser.role === 'sage_femme') {
       if (currentUser.role === 'sage_femme') {
         items.push({ path: '/gyneco', label: 'Maternité (DPU)', icon: Baby });
+        items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
       } else {
         items.push({ path: '/infirmier', label: 'Soins Infirmiers', icon: Syringe });
       }

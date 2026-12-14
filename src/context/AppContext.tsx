@@ -1,3 +1,4 @@
+import { PROTOCOL_STEPS } from '../lib/partogramme';
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 
 // Déclaration pour le drapeau anti-spam du garde de quota (fix B2)
@@ -294,6 +295,67 @@ export const BED_TYPE_LABELS: Record<Bed['type'], string> = {
   lit_reanimation: 'Réanimation',
 };
 
+/** Audit GO (partogramme OMS) : une mesure ponctuelle du travail. */
+export type LaborMeasurementKind =
+  | 'bcf' | 'ta' | 'pulse' | 'temp' | 'dilatation' | 'station'
+  | 'contractions' | 'urine' | 'med' | 'iv' | 'mec' | 'perteSang' | 'pain';
+
+export const LABOR_MEASUREMENT_LABELS: Record<LaborMeasurementKind, { label: string; unit?: string }> = {
+  bcf: { label: 'BCF', unit: 'bpm' },
+  ta: { label: 'Tension', unit: 'mmHg' },
+  pulse: { label: 'Pouls', unit: 'bpm' },
+  temp: { label: 'Température', unit: '°C' },
+  dilatation: { label: 'Dilatation', unit: 'cm' },
+  station: { label: 'Station', unit: '' },
+  contractions: { label: 'Contractions', unit: '/10 min' },
+  urine: { label: 'Urine', unit: 'ml' },
+  med: { label: 'Médicament', unit: '' },
+  iv: { label: 'Perfusion', unit: '' },
+  mec: { label: 'Liquide', unit: '' },
+  perteSang: { label: 'Pertes sanguines', unit: 'ml' },
+  pain: { label: 'Antalgie', unit: '' },
+};
+
+export interface LaborMeasurement {
+  id: string;
+  time: string;
+  kind: LaborMeasurementKind;
+  value: string;
+  note?: string;
+}
+
+/**
+ * Audit GO (partogramme OMS — G2-126→160) : session de travail temps réel.
+ * Une session = une parturiente en travail ; toutes les mesures du partogramme
+ * s'y accumulent avec horodatage immédiat (persistance à chaque saisie).
+ */
+export interface Labor {
+  id: string;
+  patientId: string;
+  patientName: string;
+  openedAt: string;
+  closedAt?: string;
+  status: 'active' | 'closed';
+  measurements: LaborMeasurement[];
+  babyBorn?: { sexe: 'M' | 'F'; poids: string; apgar1: string; apgar5: string; babyId?: string };
+  outcome?: 'naissance' | 'cesarienne' | 'transfert';
+}
+
+/**
+ * Audit GO (protocoles d'urgence — G2-171→185) : session de protocole
+ * chronométré, steps cochables avec heure d'exécution.
+ */
+export interface EmergencyProtocol {
+  id: string;
+  patientId: string;
+  patientName: string;
+  type: 'eclampsie' | 'hpp' | 'dystocie' | 'cordon' | 'sepsis';
+  startedAt: string;
+  steps: { id: string; label: string; doneAt?: string }[];
+  closedAt?: string;
+  outcome?: string;
+}
+
 export interface Order {
   id: string;
   patientId: string;
@@ -494,6 +556,22 @@ interface AppState {
   beds: Bed[];
   /** Audit HIS : piste d'audit immuable (lecture). */
   auditLog: AuditEntry[];
+  /** Audit GO : sessions de travail (partogrammes temps réel). */
+  labors: Labor[];
+  /** Audit GO : protocoles d'urgence actifs/clos. */
+  emergencyProtocols: EmergencyProtocol[];
+  /** Audit GO : ouvre une session de travail (une seule active par patiente). */
+  openLabor: (patientId: string) => string | null;
+  /** Audit GO : ajoute une mesure au partogramme (persistance immédiate). */
+  addLaborMeasurement: (laborId: string, kind: LaborMeasurementKind, value: string, note?: string) => void;
+  /** Audit GO : clôture le travail — archivé au dossier maternel comme 'partogramme'. */
+  closeLabor: (laborId: string, outcome: 'naissance' | 'cesarienne' | 'transfert', babyBorn?: Labor['babyBorn']) => void;
+  /** Audit GO : démarre un protocole d'urgence chronométré (steps depuis PROTOCOL_STEPS). */
+  startEmergencyProtocol: (patientId: string, type: EmergencyProtocol['type']) => string;
+  /** Audit GO : coche/décoche une étape du protocole (horodatage). */
+  toggleProtocolStep: (protocolId: string, stepId: string) => void;
+  /** Audit GO : ferme le protocole avec un résultat — archivé au dossier. */
+  closeEmergencyProtocol: (protocolId: string, outcome: string) => void;
   serviceBudgets: ServiceBudgets;
   pharmacyStock: StockItem[];
   hospitalProfile: HospitalProfile;
@@ -711,6 +789,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [beds, setBeds] = useLocalStorage<Bed[]>('hospi_beds', DEFAULT_BEDS);
   // Audit HIS : piste d'audit append-only (plafonnée à 500 entrées pour le localStorage)
   const [auditLog, setAuditLog] = useLocalStorage<AuditEntry[]>('hospi_audit', []);
+  // Audit GO : partogrammes temps réel + protocoles d'urgence chronométrés
+  const [labors, setLabors] = useLocalStorage<Labor[]>('hospi_labors', []);
+  const [emergencyProtocols, setEmergencyProtocols] = useLocalStorage<EmergencyProtocol[]>('hospi_protocols', []);
   const [serviceBudgets, setServiceBudgets] = useLocalStorage<ServiceBudgets>('hospi_serviceBudgets', defaultServiceBudgets);
   const [pharmacyStock, setPharmacyStock] = useLocalStorage<StockItem[]>('hospi_pharmacyStock', defaultPharmacyStock);
   const [hospitalProfile, setHospitalProfile] = useLocalStorage<HospitalProfile>('hospi_hospitalProfile', defaultHospitalProfile);
@@ -1013,6 +1094,120 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updateAppointment = (id: string, updates: Partial<Appointment>) =>
     setAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
 
+  // ── Audit GO : partogramme temps réel (salle de naissance) ──
+  const openLabor = (patientId: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (!patient) return null;
+    const existing = labors.find(l => l.patientId === patientId && l.status === 'active');
+    if (existing) return existing.id;
+    const labor: Labor = {
+      id: generateId('LAB'),
+      patientId,
+      patientName: patient.name,
+      openedAt: new Date().toISOString(),
+      status: 'active',
+      measurements: [],
+    };
+    setLabors(prev => {
+      // Garde fonctionnelle : jamais deux sessions actives pour la même patiente
+      if (prev.some(l => l.patientId === patientId && l.status === 'active')) return prev;
+      return [...prev, labor];
+    });
+    pushAudit('travail', `Ouverture du travail — ${patient.name}`);
+    return labor.id;
+  };
+
+  const addLaborMeasurement = (laborId: string, kind: LaborMeasurementKind, value: string, note?: string) => {
+    setLabors(prev => prev.map(l => l.id === laborId && l.status === 'active'
+      ? { ...l, measurements: [...l.measurements, { id: generateId('MES'), time: new Date().toISOString(), kind, value, note }] }
+      : l));
+  };
+
+  const closeLabor = (laborId: string, outcome: 'naissance' | 'cesarienne' | 'transfert', babyBorn?: Labor['babyBorn']) => {
+    const labor = labors.find(l => l.id === laborId);
+    if (!labor) return;
+    setLabors(prev => prev.map(l => l.id === laborId
+      ? { ...l, status: 'closed' as const, closedAt: new Date().toISOString(), outcome, babyBorn }
+      : l));
+    // Archiver le partogramme complet au dossier maternel
+    const record = {
+      id: generateId('PARTO'),
+      date: new Date().toISOString(),
+      type: 'partogramme',
+      summary: `Partogramme — travail ${laborDuration(labor)} min — issue : ${outcome}`,
+      details: {
+        openedAt: labor.openedAt,
+        closedAt: new Date().toISOString(),
+        outcome,
+        measurements: labor.measurements,
+        babyBorn,
+      },
+    };
+    setPatients(prev => prev.map(p => p.id === labor.patientId
+      ? { ...p, medicalRecords: [...(p.medicalRecords || []), record] }
+      : p));
+    pushAudit('partogramme', `Travail clôturé — ${labor.patientName} — issue ${outcome}`);
+  };
+
+  const laborDuration = (labor: Labor): number => {
+    const end = labor.closedAt ? new Date(labor.closedAt).getTime() : Date.now();
+    return Math.max(0, Math.round((end - new Date(labor.openedAt).getTime()) / 60_000));
+  };
+
+  // ── Audit GO : protocoles d'urgence chronométrés ──
+  const startEmergencyProtocol = (patientId: string, type: EmergencyProtocol['type']) => {
+    const patient = patients.find(p => p.id === patientId);
+    const steps = (PROTOCOL_STEPS[type] || []).map((label, i) => ({ id: `${type}-${i}`, label }));
+    const protocol: EmergencyProtocol = {
+      id: generateId('PROTO'),
+      patientId,
+      patientName: patient?.name ?? '?',
+      type,
+      startedAt: new Date().toISOString(),
+      steps,
+    };
+    setEmergencyProtocols(prev => [...prev, protocol]);
+    pushAudit('protocole', `Démarrage protocole ${type} — ${patient?.name ?? '?'}`);
+    return protocol.id;
+  };
+
+  const toggleProtocolStep = (protocolId: string, stepId: string) => {
+    setEmergencyProtocols(prev => prev.map(p => {
+      if (p.id !== protocolId) return p;
+      return {
+        ...p,
+        steps: p.steps.map(st => st.id === stepId
+          ? (st.doneAt ? { ...st, doneAt: undefined } : { ...st, doneAt: new Date().toISOString() })
+          : st),
+      };
+    }));
+  };
+
+  const closeEmergencyProtocol = (protocolId: string, outcome: string) => {
+    const protocol = emergencyProtocols.find(p => p.id === protocolId);
+    if (!protocol) return;
+    setEmergencyProtocols(prev => prev.map(p => p.id === protocolId
+      ? { ...p, closedAt: new Date().toISOString(), outcome }
+      : p));
+    const record = {
+      id: generateId('PROTOC'),
+      date: new Date().toISOString(),
+      type: 'protocole_urgence',
+      summary: `Protocole ${protocol.type} — résultat : ${outcome}`,
+      details: {
+        type: protocol.type,
+        startedAt: protocol.startedAt,
+        closedAt: new Date().toISOString(),
+        outcome,
+        steps: protocol.steps,
+      },
+    };
+    setPatients(prev => prev.map(p => p.id === protocol.patientId
+      ? { ...p, medicalRecords: [...(p.medicalRecords || []), record] }
+      : p));
+    pushAudit('protocole', `Protocole ${protocol.type} clôturé — ${protocol.patientName} — ${outcome}`);
+  };
+
   // Fix #9 : gestion des lits d'hospitalisation
   const assignBed = (bedId: string, patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -1222,6 +1417,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appointments,
     beds, assignBed, releaseBed, archiveOldData,
     auditLog,
+    labors, emergencyProtocols,
+    openLabor, addLaborMeasurement, closeLabor,
+    startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol,
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,
@@ -1236,6 +1434,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appointments,
     beds,
     auditLog,
+    labors, emergencyProtocols,
     serviceBudgets, pharmacyStock, hospitalProfile,
   ]);
 
