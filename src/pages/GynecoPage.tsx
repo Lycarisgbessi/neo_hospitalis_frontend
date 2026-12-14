@@ -99,7 +99,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -1384,9 +1384,38 @@ export default function GynecoPage() {
                                <div><label htmlFor="f-gynecopage-855" className="text-xs font-semibold text-slate-500 block mb-1">Méthodes antérieures</label><Input id="f-gynecopage-854" value={pf.methodeAnterieure} onChange={e=>setPf({...pf, methodeAnterieure: e.target.value})} className="bg-white"/></div>
                                <div><label htmlFor="f-gynecopage-856" className="text-xs font-semibold text-slate-500 block mb-1">Méthode Choisie</label>
                                   <select id="f-gynecopage-855" className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={pf.methodeChoisie} onChange={e=>setPf({...pf, methodeChoisie: e.target.value})}>
-                                    <option></option><option>Pilule orale combinée</option><option>Micropilule progestative</option><option>Injectable (DMPA)</option><option>Implant</option><option>DIU Cuivre</option><option>DIU Hormonal</option><option>Préservatif</option>
+                                    <option></option>
+                                    {PF_METHODS.map(m => (
+                                      <option key={m.id} value={m.label}>{m.label}{m.durationYears ? ` (${m.durationYears} ans)` : ''}{m.reminderDays ? ` (rappel ${m.reminderDays}j)` : ''}</option>
+                                    ))}
                                   </select>
                                </div>
+                               {selectedPatient && pf.methodeChoisie && (
+                                 <div className="mt-2 flex gap-2">
+                                   <Button type="button" size="sm" className="bg-teal-600 hover:bg-teal-700"
+                                     onClick={() => { startPfEpisode(selectedPatient.id, pf.methodeChoisie); toast.success(`Méthode ${pf.methodeChoisie} démarrée.`); }}>
+                                     Démarrer cette méthode
+                                   </Button>
+                                   {pfEpisodes.filter(e => e.patientId === selectedPatient.id && !e.discontinued).length > 0 && (
+                                     <Button type="button" size="sm" variant="outline" onClick={() => {
+                                       const active = pfEpisodes.filter(e => e.patientId === selectedPatient.id && !e.discontinued);
+                                       const reason = window.prompt('Raison :', 'Effets secondaires');
+                                       if (reason && active[0]) discontinuePf(active[0].id, reason);
+                                     }}>Abandonner</Button>
+                                   )}
+                                 </div>
+                               )}
+                               {(pfEpisodes.filter(e => e.patientId === selectedPatient.id)).length > 0 && (
+                                 <div className="mt-2 space-y-1">
+                                   <p className="text-xs font-semibold text-slate-500">Historique PF :</p>
+                                   {pfEpisodes.filter(e => e.patientId === selectedPatient.id).map(e => (
+                                     <div key={e.id} className="text-xs flex items-center gap-2 text-slate-600">
+                                       <Badge variant={e.discontinued ? 'outline' : 'success'} className="shrink-0">{e.methode}</Badge>
+                                       <span className="truncate">{new Date(e.startedAt).toLocaleDateString('fr-FR')}{e.discontinued ? ` → abandonné (${e.discontinued.reason})` : ' → en cours'}</span>
+                                     </div>
+                                   ))}
+                                 </div>
+                               )}
                             </div>
                           )}
 

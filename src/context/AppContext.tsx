@@ -335,6 +335,18 @@ export const LABOR_MEASUREMENT_LABELS: Record<LaborMeasurementKind, { label: str
   pain: { label: 'Antalgie', unit: '' },
 };
 
+/** P2 (G2-251→262) : épisode PF par méthode. */
+export interface PfEpisode {
+  id: string;
+  patientId: string;
+  patientName: string;
+  methode: string;
+  startedAt: string;
+  nextReminder?: string;
+  sideEffects?: string;
+  discontinued?: { reason: string; date: string };
+}
+
 export interface LaborMeasurement {
   id: string;
   time: string;
@@ -599,6 +611,9 @@ interface AppState {
   updateBirthPlan: (episodeId: string, plan: PregnancyEpisode['birthPlan']) => void;
   /** P1 : clôt l'épisode avec une issue codée. */
   closePregnancyEpisode: (episodeId: string, issue: EpisodeIssue) => void;
+  pfEpisodes: PfEpisode[];
+  startPfEpisode: (patientId: string, methode: string) => void;
+  discontinuePf: (episodeId: string, reason: string) => void;
   /** P1 : lie un bébé à l'épisode. */
   linkBabyToPregnancy: (episodeId: string, babyId: string) => void;
   serviceBudgets: ServiceBudgets;
@@ -823,6 +838,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [emergencyProtocols, setEmergencyProtocols] = useLocalStorage<EmergencyProtocol[]>('hospi_protocols', []);
   // P1 : épisodes de grossesse (un actif par patiente)
   const [pregnancies, setPregnancies] = useLocalStorage<PregnancyEpisode[]>('hospi_pregnancies', []);
+  const [pfEpisodes, setPfEpisodes] = useLocalStorage<PfEpisode[]>('hospi_pfEpisodes', []);
   const [serviceBudgets, setServiceBudgets] = useLocalStorage<ServiceBudgets>('hospi_serviceBudgets', defaultServiceBudgets);
   const [pharmacyStock, setPharmacyStock] = useLocalStorage<StockItem[]>('hospi_pharmacyStock', defaultPharmacyStock);
   const [hospitalProfile, setHospitalProfile] = useLocalStorage<HospitalProfile>('hospi_hospitalProfile', defaultHospitalProfile);
@@ -1294,6 +1310,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pushAudit('grossesse', `Épisode clôturé — ${episode.patientName} — issue : ${issue}`);
   };
 
+  // P2 : PF avancée
+  const startPfEpisode = (patientId: string, methode: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (!patient) return;
+    setPfEpisodes(prev => [...prev, { id: generateId('PF'), patientId, patientName: patient.name, methode, startedAt: new Date().toISOString() }]);
+    pushAudit('pf', `${methode} démarrée — ${patient.name}`);
+  };
+
+  const discontinuePf = (episodeId: string, reason: string) => {
+    setPfEpisodes(prev => prev.map(e => e.id === episodeId ? { ...e, discontinued: { reason, date: new Date().toISOString() } } : e));
+    pushAudit('pf', `Méthode abandonnée — raison : ${reason}`);
+  };
+
   // Fix #9 : gestion des lits d'hospitalisation
   const assignBed = (bedId: string, patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -1480,7 +1509,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       SCHEMA_VERSION_KEY,
       'hospi_isSetup', 'hospi_architectureMode', 'hospi_activeModules', 'hospi_currentUser', 'hospi_users',
       'hospi_patients', 'hospi_consultations', 'hospi_orders', 'hospi_purchaseOrders',
-      'hospi_appointments', 'hospi_beds', 'hospi_audit', 'hospi_labors', 'hospi_protocols', 'hospi_pregnancies',
+      'hospi_appointments', 'hospi_beds', 'hospi_audit', 'hospi_labors', 'hospi_protocols', 'hospi_pregnancies', 'hospi_pfEpisodes',
       'hospi_maintenanceQuotes', 'hospi_payments', 'hospi_serviceBudgets', 'hospi_pharmacyStock', 'hospi_hospitalProfile',
     ];
     keysToRemove.forEach(k => window.localStorage.removeItem(k));
@@ -1510,6 +1539,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol,
     openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode,
     linkBabyToPregnancy,
+    pfEpisodes, startPfEpisode, discontinuePf,
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,
@@ -1524,7 +1554,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appointments,
     beds,
     auditLog,
-    labors, emergencyProtocols,
+    labors, emergencyProtocols, pregnancies, pfEpisodes,
     serviceBudgets, pharmacyStock, hospitalProfile,
   ]);
 
