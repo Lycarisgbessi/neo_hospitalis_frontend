@@ -16,6 +16,7 @@ import { PROTOCOL_LABELS } from '../lib/partogramme';
 import { useToast } from '../components/Toast';
 import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp } from '../lib/pregnancy';
 import { searchIcd10, type Icd10Code, ptmeOrders, prophylaxieNourrisson, PTME_BABY_SCHEDULE, cervicalRecommendation, PF_METHODS } from '../lib/programmes';
+import { SgbvPanel, InfertilityPanel } from '../components/SgbvPanel';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -222,6 +223,7 @@ export default function GynecoPage() {
   const [pfMethodeId, setPfMethodeId] = useState('');
   // P2 : oncologie — screening col
   const [screeningResult, setScreeningResult] = useState('');
+  const [showSgbv, setShowSgbv] = useState(false);
   // P1 : plan de naissance (G2-028)
   const [bpLieu, setBpLieu] = useState('');
   const [bpTransport, setBpTransport] = useState('');
@@ -761,6 +763,12 @@ export default function GynecoPage() {
                         <AlertTriangle className="w-4 h-4 mr-1.5" /> Déclarer le décès
                       </Button>
                     )}
+                    {/* P2 : SGBV */}
+                    {selectedPatient.status !== 'deceased' && (
+                      <Button type="button" variant="outline" size="sm" className="rounded-xl border-violet-300 text-violet-700 hover:bg-violet-50" onClick={() => setShowSgbv(!showSgbv)}>
+                        SGBV
+                      </Button>
+                    )}
                 </div>
               </div>
             </CardHeader>
@@ -838,6 +846,10 @@ export default function GynecoPage() {
             })()}
 
             <CardContent className="p-0 flex-1 flex flex-col">
+            {/* P2 : SGBV */}
+            {showSgbv && selectedPatient && (
+              <SgbvPanel patientName={selectedPatient.name} patientId={selectedPatient.id} onClose={() => setShowSgbv(false)} />
+            )}
               <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
                 <div className="px-6 pt-4 border-b border-slate-100 shrink-0">
                   <TabsList className="w-full sm:w-auto grid w-full grid-cols-3">
@@ -1056,6 +1068,26 @@ export default function GynecoPage() {
                                     <div><label className="text-xs font-semibold text-slate-500 block mb-1">Toucher Vaginal (TV)</label><Textarea value={gyneco.tv} onChange={e=>setGyneco({...gyneco, tv: e.target.value})} className="min-h-[60px] bg-white"/></div>
                                     <div><label className="text-xs font-semibold text-slate-500 block mb-1">Examen Mammaire & Frottis</label><Textarea value={gyneco.mammaire} onChange={e=>setGyneco({...gyneco, mammaire: e.target.value})} className="min-h-[60px] bg-white"/></div>
                                   </div>
+
+                                  {/* P2 : screening cancer du col */}
+                                  <div className="mt-3 p-3 bg-white rounded-lg border border-teal-200 space-y-2">
+                                    <h4 className="text-xs font-bold text-teal-900">Screening cancer du col</h4>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {(['iva_neg', 'iva_pos', 'pap_normal', 'pap_ascus', 'pap_lsil', 'pap_hsil', 'hpv_neg', 'hpv_pos'] as const).map(r => (
+                                        <button key={r} type="button"
+                                          onClick={() => setScreeningResult(screeningResult === r ? '' : r)}
+                                          className={`text-[11px] font-bold px-2 py-1 rounded-md border transition-colors ${screeningResult === r ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-teal-700 border-teal-200 hover:bg-teal-50'}`}>
+                                          {r.replace('pap_', 'Pap ').replace('iva_', 'IVA ').replace('hpv_', 'HPV ').replace('_', ' ')}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    {screeningResult && (
+                                      <p className={`text-xs font-semibold px-2 py-1.5 rounded ${screeningResult.includes('pos') || screeningResult.includes('hsil') ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                                        📋 {cervicalRecommendation(screeningResult as never)}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <InfertilityPanel />
                                </div>
                             </div>
                           )}
