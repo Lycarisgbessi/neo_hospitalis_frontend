@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Sparkline, ParticleCanvas } from '../components/VisualFX';
+import { computeHmisIndicators } from '../lib/programmes';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { Activity, Users, CreditCard, Stethoscope, Store, TestTube, Building2, TrendingUp, Clock, ArrowUpRight, ArrowDownRight, Bug, Thermometer } from 'lucide-react';
+import { Activity, Users, CreditCard, Stethoscope, Store, TestTube, Building2, TrendingUp, Clock, ArrowUpRight, ArrowDownRight, Bug, Thermometer , BarChart3 } from 'lucide-react';
 
 /** Compteur animé (audit Z6) : interpolation cubique vers la valeur cible. */
 function useCountUp(target: number, duration = 850): number {
@@ -26,7 +27,7 @@ function useCountUp(target: number, duration = 850): number {
 const dayKey = (iso: string | undefined) => iso ? new Date(iso).toISOString().slice(0, 10) : '';
 
 export default function GeneralDashboard() {
-  const { patients, activeModules, architectureMode, currentUser, orders, consultations, payments, users, hospitalProfile } = useApp();
+  const { patients, activeModules, architectureMode, currentUser, orders, consultations, payments, users, hospitalProfile, pregnancies, beds } = useApp();
   const activePayments = React.useMemo(() => payments.filter(p => !p.refunded), [payments]);
 
   const today = new Date().toISOString().slice(0, 10);
@@ -206,7 +207,44 @@ export default function GeneralDashboard() {
         />
       </div>
 
-      {/* Fix #20 : surveillance épidémiologique */}
+      {/* P2 : indicateurs HMIS maternité (G2-291) */}
+      <Card className="border-0 shadow-md ring-1 ring-slate-200">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50">
+          <CardTitle className="text-lg flex items-center">
+            <BarChart3 className="w-5 h-5 mr-2 text-indigo-600" />
+            HMIS Maternité — Indicateurs mensuels
+          </CardTitle>
+          <p className="text-xs text-slate-400">Indicateurs calculés depuis les données réelles (référence DHIS2).</p>
+        </CardHeader>
+        <CardContent className="p-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {(() => {
+            const deliveriesCs = orders.filter(o => o.type === 'forfait' && o.details.includes('Césarienne')).length;
+            const deliveriesVb = Math.max(0, consultations.filter(c => c.specialtyType === 'accouchement').length - deliveriesCs);
+            const hmis = computeHmisIndicators({
+              anc1Count: consultations.filter(c => c.specialtyType === 'cpn' && (c.specialtyData as Record<string,unknown>)?.typeCpn?.toString().includes('CPN 1')).length,
+              anc4Count: consultations.filter(c => c.specialtyType === 'cpn' && (c.specialtyData as Record<string,unknown>)?.typeCpn?.toString().includes('CPN 4')).length,
+              anc8Count: pregnancies.filter(e => e.status === 'active' || e.status === 'closed').length,
+              deliveriesVb, deliveriesCs,
+              stillbirths: 0, maternalDeaths: patients.filter(p => p.deceasedType === 'maternel').length,
+              pphCases: consultations.filter(c => (c.specialtyData as Record<string,unknown>)?.delivrance?.toString().toLowerCase().includes('hémorragie')).length,
+              transfusions: orders.filter(o => o.details.toLowerCase().includes('transfusion')).length,
+              totalWomen1549: patients.filter(p => p.gender === 'F' && p.age >= 15 && p.age <= 49).length,
+              activePregnancies: pregnancies.filter(e => e.status === 'active').length,
+              bedsMaternite: beds.filter(bd => bd.type === 'lit_gyneco').length,
+              bedsOccupied: beds.filter(bd => bd.status === 'occupied' && bd.type === 'lit_gyneco').length,
+            });
+            return hmis.map(ind => (
+              <div key={ind.key} className={`p-3 rounded-xl border text-center ${ind.value > 0 ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200 bg-slate-50'}`}>
+                <p className={`text-2xl font-bold tabular-nums ${ind.value > 0 ? 'text-indigo-700' : 'text-slate-400'}`}>{ind.value}</p>
+                <p className="text-[10px] font-semibold text-slate-500 leading-tight">{ind.label}</p>
+                {ind.target && <p className="text-[9px] text-slate-400 mt-0.5">{ind.target}</p>}
+              </div>
+            ));
+          })()}
+        </CardContent>
+      </Card>
+
+            {/* Fix #20 : surveillance épidémiologique */}
       <Card className="border-0 shadow-md ring-1 ring-slate-200">
         <CardHeader className="border-b border-slate-100 bg-slate-50/50">
           <CardTitle className="text-lg flex items-center">

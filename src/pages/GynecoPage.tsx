@@ -15,6 +15,7 @@ import { OBSTETRIC_PACKAGES } from '../context/AppContext';
 import { PROTOCOL_LABELS } from '../lib/partogramme';
 import { useToast } from '../components/Toast';
 import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp } from '../lib/pregnancy';
+import { searchIcd10, type Icd10Code } from '../lib/programmes';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
@@ -218,6 +219,10 @@ export default function GynecoPage() {
   const [bpAccompagnant, setBpAccompagnant] = useState('');
   const [bpDonneur, setBpDonneur] = useState('');
   const [bpDonneurGroupe, setBpDonneurGroupe] = useState('');
+  // P2 : codification ICD-10
+  const [icdCode, setIcdCode] = useState('');
+  const [icdLabel, setIcdLabel] = useState('');
+  const [showIcdList, setShowIcdList] = useState(false);
   // Audit GO : création du dossier nouveau-né lié
   const [newbornName, setNewbornName] = useState('');
   const [newbornGender, setNewbornGender] = useState<'M' | 'F'>('M');
@@ -457,6 +462,7 @@ export default function GynecoPage() {
     if (consultType === 'gyneco') specialtyData = gyneco;
     else if (consultType === 'cpn' || consultType === 'suivi') specialtyData = cpn;
     else if (consultType === 'accouchement') specialtyData = accouchement;
+    if (icdCode.trim()) { specialtyData.icd10 = icdCode.trim(); specialtyData.icd10Label = icdLabel; }
     else if (consultType === 'pf') specialtyData = pf;
     else if (consultType === 'postpartum') specialtyData = postpartum;
 
@@ -1359,6 +1365,24 @@ export default function GynecoPage() {
                               placeholder="Conclusion après analyse..."
                               className="min-h-[80px] border-orange-200 focus-visible:ring-orange-500"
                             />
+                          {/* P2 : codification ICD-10 (G2-286) */}
+                          <div className="pt-2">
+                            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 block">Codification ICD-10 (optionnel)</label>
+                            <Input value={icdCode} onChange={e => { setIcdCode(e.target.value); setShowIcdList(e.target.value.length > 0); }} placeholder="Ex: O14, prééclampsie..." className="max-w-xs" />
+                            {showIcdList && searchIcd10(icdCode).length > 0 && (
+                              <ul className="mt-1 border border-slate-200 rounded-lg overflow-hidden max-h-32 overflow-y-auto">
+                                {searchIcd10(icdCode).map((c: Icd10Code) => (
+                                  <li key={c.code}>
+                                    <button type="button" className="w-full text-left px-3 py-1.5 text-sm hover:bg-indigo-50 flex items-center gap-2" onClick={() => { setIcdCode(c.code); setIcdLabel(c.label); setShowIcdList(false); }}>
+                                      <span className="font-mono font-bold text-indigo-600">{c.code}</span>
+                                      <span className="text-slate-600">{c.label}</span>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {icdLabel && <p className="text-xs text-indigo-600 font-medium mt-1">✓ {icdCode} — {icdLabel}</p>}
+                          </div>
                           </div>
                         </div>
                       </div>
