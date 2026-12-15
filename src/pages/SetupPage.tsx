@@ -204,7 +204,7 @@ export default function SetupPage() {
             <motion.div key="done" initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 20 }} className="text-center space-y-6 py-16">
               <SuccessCheck size={110} />
               <RevealTitle text={`${profile.name} est prêt`} className="text-3xl font-bold tracking-tight text-slate-900" delay={200} as="h2" />
-              <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 600 }} className="text-slate-500 flex items-center justify-center gap-2 text-lg">
+              <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="text-slate-500 flex items-center justify-center gap-2 text-lg">
                 <Sparkles className="w-5 h-5 text-amber-500" />
                 Redirection vers votre tableau de bord…
               </motion.p>
@@ -238,7 +238,7 @@ export default function SetupPage() {
               </div>
 
               <motion.p
-                initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1000 }}
+                initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1 }}
                 className="text-lg text-slate-500 max-w-xl mx-auto leading-relaxed"
               >
                 Admissions, caisse, consultations avec dictée vocale IA,
@@ -248,10 +248,10 @@ export default function SetupPage() {
               {/* Cartes atouts en tilt 3D */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
                 {[
-                  { icon: Users, label: 'Parcours patient', delay: 1100 },
-                  { icon: Sparkles, label: 'Dictée IA', delay: 1200 },
-                  { icon: Building2, label: 'Multi-services', delay: 1300 },
-                  { icon: Activity, label: 'Temps réel', delay: 1400 },
+                  { icon: Users, label: 'Parcours patient', delay: 1.1 },
+                  { icon: Sparkles, label: 'Dictée IA', delay: 1.2 },
+                  { icon: Building2, label: 'Multi-services', delay: 1.3 },
+                  { icon: Activity, label: 'Temps réel', delay: 1.4 },
                 ].map(({ icon: Icon, label, delay: d }) => (
                   <motion.div key={label} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: d, duration: 0.5 }}>
                     <TiltCard maxTilt={10} scale={1.04}>
@@ -266,7 +266,7 @@ export default function SetupPage() {
                 ))}
               </div>
 
-              <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1500 }} className="flex flex-col items-center gap-4">
+              <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.5 }} className="flex flex-col items-center gap-4">
                 <Button size="lg" onClick={() => go(1)} className="btn-sheen rounded-2xl px-12 h-14 text-base font-bold bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-115 shadow-[0_12px_40px_-8px_rgba(59,130,246,0.5)] group">
                   Configurer mon établissement
                   <ArrowRight className="w-5 h-5 ml-2.5 group-hover:translate-x-1.5 transition-transform duration-300" />
@@ -405,7 +405,7 @@ export default function SetupPage() {
                   </header>
 
                   <motion.div
-                    initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 200 }}
+                    initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.2 }}
                     className="flex items-center gap-5 p-5 bg-gradient-to-r from-slate-50 to-blue-50/30 rounded-3xl border border-slate-100"
                   >
                     <motion.div
@@ -454,9 +454,9 @@ export default function SetupPage() {
                   <div className="space-y-3">
                     {[
                       { icon: Building2, label: 'Établissement', value: `${profile.name} — ${profile.city}`, delay: 0 },
-                      { icon: mode === 'clinic' ? Building2 : Layers, label: 'Architecture', value: mode === 'clinic' ? 'Clinique (parcours unifié)' : 'Polyclinique (services cloisonnés)', delay: 80 },
-                      { icon: Activity, label: 'Services actifs', value: `${Object.values(activeModules).filter(Boolean).length} module(s)`, delay: 160 },
-                      { icon: UserCog, label: 'Administrateur', value: adminName, delay: 240 },
+                      { icon: mode === 'clinic' ? Building2 : Layers, label: 'Architecture', value: mode === 'clinic' ? 'Clinique (parcours unifié)' : 'Polyclinique (services cloisonnés)', delay: 0.08 },
+                      { icon: Activity, label: 'Services actifs', value: `${Object.values(activeModules).filter(Boolean).length} module(s)`, delay: 0.16 },
+                      { icon: UserCog, label: 'Administrateur', value: adminName, delay: 0.24 },
                     ].map(({ icon: Icon, label, value, delay: d }) => (
                       <motion.div
                         key={label}
