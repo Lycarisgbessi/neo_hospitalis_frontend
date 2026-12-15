@@ -12,6 +12,64 @@ import { OrderNotifications } from '../components/OrderNotifications';
 
 /** Fix #24 : délai d'inactivité avant verrouillage de la session (ms). */
 const INACTIVITY_LOCK_MS = 15 * 60 * 1000;
+/** Fenêtre d'affichage du bandeau d'avertissement avant verrouillage (ms). */
+const INACTIVITY_WARN_MS = 2 * 60 * 1000;
+
+type NavItem = { path: string; label: string; icon: typeof LayoutDashboard };
+
+/**
+ * Liste de navigation partagée (desktop repliable + menu mobile).
+ * HORS du composant : déclarée inline, React la traitait comme un nouveau type
+ * de composant à chaque rendu du layout → démontage/remontage du sous-arbre →
+ * les animations CSS `animate-in` du menu repartaient de zéro à chaque tick
+ * d'une seconde (verrouillage d'inactivité) → clignotement permanent du menu.
+ */
+function NavList({ navItems, pathname, onNavigate, mini }: {
+  navItems: NavItem[];
+  pathname: string;
+  onNavigate?: () => void;
+  mini?: boolean;
+}) {
+  return (
+    <nav className="flex-1 p-3 space-y-1 overflow-y-auto overflow-x-hidden">
+      {navItems.map((item, index) => {
+        const Icon = item.icon;
+        const isActive = pathname === item.path;
+        return (
+          <Link
+            key={item.path + item.label}
+            to={item.path}
+            onClick={onNavigate}
+            title={mini ? item.label : undefined}
+            style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }}
+            className={cn(
+              'group relative flex items-center rounded-xl text-sm font-medium transition-all duration-250 animate-in fade-in slide-in-from-left-2 fill-mode-both',
+              mini ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5',
+              isActive
+                ? 'bg-blue-600/15 text-blue-400'
+                : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100 hover:translate-x-1',
+            )}
+          >
+            <span className={cn(
+              'absolute left-0 top-1/2 -translate-y-1/2 w-1 rounded-r-full bg-blue-500 transition-all duration-300',
+              mini && 'left-1/2 -translate-x-1/2 top-auto bottom-0 w-5 h-[3px] rounded-full',
+              isActive ? (mini ? 'opacity-100 h-[3px] w-5' : 'h-6 opacity-100') : 'opacity-0 h-0 group-hover:opacity-60',
+              !mini && 'group-hover:h-3',
+            )} />
+            <Icon className={cn('flex-shrink-0 transition-transform duration-200', mini ? 'w-5 h-5' : 'w-5 h-5 mr-3', isActive ? 'text-blue-500 scale-110' : 'text-slate-500 group-hover:text-slate-300 group-hover:scale-105')} />
+            {!mini && item.label}
+            {/* Tooltip en mode réduit */}
+            {mini && (
+              <span className="pointer-events-none absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-800 text-xs font-medium text-white whitespace-nowrap opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 z-50 shadow-lg border border-slate-700">
+                {item.label}
+              </span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 export default function DashboardLayout() {
   const { currentUser, logout, activeModules, hospitalProfile, users } = useApp();
@@ -34,12 +92,17 @@ export default function DashboardLayout() {
     return () => events.forEach(ev => window.removeEventListener(ev, bump));
   }, []);
 
-  // Tick 1 s : met à jour le compte à rebours et déclenche le verrouillage
+  // Tick 1 s : met à jour le compte à rebours et déclenche le verrouillage.
+  // Re-rendu UNIQUEMENT pendant la fenêtre d'avertissement (2 min) ou au
+  // verrouillage — sinon le layout re-rendait chaque seconde même quand
+  // l'utilisateur est actif (coût inutile + clignotement avec un nav instable).
   useEffect(() => {
     const tick = setInterval(() => {
       const elapsed = Date.now() - lastActivityRef.current;
       const remaining = Math.max(0, INACTIVITY_LOCK_MS - elapsed);
-      setSecondsLeft(Math.ceil(remaining / 1000));
+      if (remaining <= INACTIVITY_WARN_MS) {
+        setSecondsLeft(Math.ceil(remaining / 1000));
+      }
       if (remaining === 0 && currentUser) setLocked(true);
     }, 1000);
     return () => clearInterval(tick);
@@ -148,47 +211,6 @@ export default function DashboardLayout() {
 
   const navItems = getNavItems();
 
-  // Liste de navigation partagée (desktop repliable + menu mobile)
-  const NavList = ({ onNavigate, mini }: { onNavigate?: () => void; mini?: boolean }) => (
-    <nav className="flex-1 p-3 space-y-1 overflow-y-auto overflow-x-hidden">
-      {navItems.map((item, index) => {
-        const Icon = item.icon;
-        const isActive = location.pathname === item.path;
-        return (
-          <Link
-            key={item.path + item.label}
-            to={item.path}
-            onClick={onNavigate}
-            title={mini ? item.label : undefined}
-            style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }}
-            className={cn(
-              'group relative flex items-center rounded-xl text-sm font-medium transition-all duration-250 animate-in fade-in slide-in-from-left-2 fill-mode-both',
-              mini ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5',
-              isActive
-                ? 'bg-blue-600/15 text-blue-400'
-                : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-100 hover:translate-x-1',
-            )}
-          >
-            <span className={cn(
-              'absolute left-0 top-1/2 -translate-y-1/2 w-1 rounded-r-full bg-blue-500 transition-all duration-300',
-              mini && 'left-1/2 -translate-x-1/2 top-auto bottom-0 w-5 h-[3px] rounded-full',
-              isActive ? (mini ? 'opacity-100 h-[3px] w-5' : 'h-6 opacity-100') : 'opacity-0 h-0 group-hover:opacity-60',
-              !mini && 'group-hover:h-3',
-            )} />
-            <Icon className={cn('flex-shrink-0 transition-transform duration-200', mini ? 'w-5 h-5' : 'w-5 h-5 mr-3', isActive ? 'text-blue-500 scale-110' : 'text-slate-500 group-hover:text-slate-300 group-hover:scale-105')} />
-            {!mini && item.label}
-            {/* Tooltip en mode réduit */}
-            {mini && (
-              <span className="pointer-events-none absolute left-full ml-3 px-2.5 py-1.5 rounded-lg bg-slate-800 text-xs font-medium text-white whitespace-nowrap opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 z-50 shadow-lg border border-slate-700">
-                {item.label}
-              </span>
-            )}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-
   return (
     <div className="flex h-screen bg-slate-50">
       {/* ══ Sidebar desktop (repliable) ══ */}
@@ -229,7 +251,7 @@ export default function DashboardLayout() {
           </div>
         </div>
 
-        <NavList mini={collapsed} />
+        <NavList navItems={navItems} pathname={location.pathname} mini={collapsed} />
 
         <div className="p-3 border-t border-slate-800 space-y-1">
           {/* Fix #26 : bascule thème clair/sombre */}
@@ -314,7 +336,7 @@ export default function DashboardLayout() {
                   <p className="text-xs text-slate-400 truncate capitalize">{currentUser?.role.replace('_', ' ')}</p>
                 </div>
               </div>
-              <NavList onNavigate={() => setMobileNavOpen(false)} />
+              <NavList navItems={navItems} pathname={location.pathname} onNavigate={() => setMobileNavOpen(false)} />
               <div className="p-4 border-t border-slate-800">
                 <button
                   onClick={handleLogout}
