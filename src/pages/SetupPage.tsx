@@ -27,6 +27,61 @@ const MODULES: { id: ModuleType; label: string; desc: string; icon: typeof Heart
 
 const STEPS = ['Accueil', 'Établissement', 'Services', 'Administrateur', 'Récapitulatif'];
 
+// ── Architecture plateau : spécialités médicales vs plateaux techniques ──────
+// Mode CLINIQUE : parcours unifié, 1 à 2 spécialités médicales maximum.
+// Mode POLYCLINIQUE : toutes les spécialités, services cloisonnés.
+// Les plateaux techniques (pharmacie, labo, imagerie, bloc) restent toujours
+// disponibles dans les deux modes.
+const MEDICAL_SPECIALTIES: ModuleType[] = ['cardiologie', 'gynecologie', 'pediatrie', 'chirurgie'];
+const MAX_SPECIALTIES_CLINIC = 2;
+const SPECIALTY_DEFS = MODULES.filter(m => MEDICAL_SPECIALTIES.includes(m.id));
+const PLATFORM_DEFS = MODULES.filter(m => !MEDICAL_SPECIALTIES.includes(m.id));
+
+/**
+ * Carte de module du wizard — définie HORS du composant : déclarée inline,
+ * React la remontait à chaque rendu et relançait son animation d'entrée.
+ */
+function ModuleCard({ m, on, locked, onClick }: {
+  m: typeof MODULES[number];
+  on: boolean;
+  locked?: boolean;
+  onClick: () => void;
+}) {
+  const Icon = m.icon;
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35 }}
+      whileHover={locked ? undefined : { y: -4, scale: 1.02 }}
+      whileTap={locked ? undefined : { scale: 0.97 }}
+      className={cn(
+        'relative flex flex-col items-start gap-2.5 p-4 rounded-2xl border-2 text-left transition-colors',
+        on
+          ? 'border-blue-500/60 bg-gradient-to-br from-blue-50/60 to-white shadow-soft'
+          : locked
+            ? 'border-slate-200/40 bg-slate-50/60 opacity-55 cursor-not-allowed'
+            : 'border-slate-200/60 hover:border-blue-300/50 bg-white/60',
+      )}
+    >
+      <span className={cn('w-10 h-10 rounded-xl grid place-items-center', m.tint, on && 'ring-2 ring-blue-500/20')}>
+        <Icon className="w-5 h-5" />
+      </span>
+      <span className="font-semibold text-slate-900 text-[13px] leading-tight">{m.label}</span>
+      <span className="text-[11px] text-slate-500 leading-snug">{m.desc}</span>
+      <motion.span
+        animate={{ scale: on ? 1 : 0, rotate: on ? 0 : -90 }}
+        transition={{ type: 'spring', stiffness: 500, damping: 25 }}
+        className="absolute top-3 right-3 w-5 h-5 rounded-lg bg-blue-600 grid place-items-center"
+      >
+        <Check className="w-3 h-3 text-white" />
+      </motion.span>
+    </motion.button>
+  );
+}
+
 // ── Transitions cinématiques (profondeur + glissement) ──
 const cinematic = {
   enter: (dir: number) => ({
@@ -90,6 +145,16 @@ export default function SetupPage() {
   const [adminPwd, setAdminPwd] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [adminError, setAdminError] = useState('');
+  const [moduleError, setModuleError] = useState('');
+
+  // Le wizard démarre d'un plateau vierge : la composition est un choix délibéré
+  // (les presets « L'essentiel » / « Tout activer » offrent les raccourcis).
+  useEffect(() => {
+    setActiveModules({ cardiologie: false, gynecologie: false, pediatrie: false, chirurgie: false, pharmacie: false, laboratoire: false, imagerie: false, bloc: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const specialtiesOn = MEDICAL_SPECIALTIES.filter(id => activeModules[id]).length;
 
   const go = (next: number) => { setDir(next > step ? 1 : -1); setStep(next); };
   const kick = () => { setShake(true); window.setTimeout(() => setShake(false), 500); };
@@ -98,6 +163,19 @@ export default function SetupPage() {
     if (step === 1) {
       if (!profile.name.trim()) { setNameError('Donnez un nom à votre établissement.'); kick(); return false; }
       setNameError('');
+    }
+    if (step === 2) {
+      if (specialtiesOn === 0) {
+        setModuleError('Activez au moins une spécialité médicale pour composer votre plateau.');
+        kick();
+        return false;
+      }
+      if (mode === 'clinic' && specialtiesOn > MAX_SPECIALTIES_CLINIC) {
+        setModuleError(`Mode Clinique : ${MAX_SPECIALTIES_CLINIC} spécialités médicales maximum — désactivez-en ou choisissez Polyclinique.`);
+        kick();
+        return false;
+      }
+      setModuleError('');
     }
     if (step === 3) {
       if (!adminName.trim() || adminPwd.length < 4) { setAdminError('Nom complet + mot de passe (4 caractères min.) requis.'); kick(); return false; }
@@ -108,14 +186,33 @@ export default function SetupPage() {
 
   const next = () => { if (validateStep()) go(Math.min(step + 1, 4)); };
   const back = () => go(Math.max(step - 1, 0));
-  const toggleModule = (id: ModuleType) => setActiveModules({ ...activeModules, [id]: !activeModules[id] });
+
+  // Contrainte d'architecture : en mode Clinique, au plus 2 spécialités
+  // médicales actives. Les plateaux techniques ne comptent pas dans la limite.
+  const toggleModule = (id: ModuleType) => {
+    if (mode === 'clinic' && MEDICAL_SPECIALTIES.includes(id) && !activeModules[id] && specialtiesOn >= MAX_SPECIALTIES_CLINIC) {
+      setModuleError(`Mode Clinique : ${MAX_SPECIALTIES_CLINIC} spécialités médicales maximum. Pour en activer davantage, revenez à l'étape 1 et choisissez Polyclinique.`);
+      kick();
+      return;
+    }
+    setModuleError('');
+    setActiveModules({ ...activeModules, [id]: !activeModules[id] });
+  };
 
   const setModulesPreset = (preset: 'essentiel' | 'tout') => {
-    setActiveModules({
-      cardiologie: preset === 'tout', gynecologie: true, pediatrie: true,
-      chirurgie: preset === 'tout', pharmacie: true, laboratoire: true,
-      imagerie: true, bloc: preset === 'tout',
-    });
+    setModuleError('');
+    if (preset === 'essentiel') {
+      // 2 spécialités (limite Clinique respectée) + plateaux techniques de base
+      setActiveModules({
+        cardiologie: false, gynecologie: true, pediatrie: true, chirurgie: false,
+        pharmacie: true, laboratoire: true, imagerie: true, bloc: false,
+      });
+    } else if (mode === 'polyclinic') {
+      setActiveModules({ cardiologie: true, gynecologie: true, pediatrie: true, chirurgie: true, pharmacie: true, laboratoire: true, imagerie: true, bloc: true });
+    } else {
+      // Clinique : plateaux techniques complets + les 2 premières spécialités
+      setActiveModules({ cardiologie: true, gynecologie: true, pediatrie: false, chirurgie: false, pharmacie: true, laboratoire: true, imagerie: true, bloc: false });
+    }
   };
 
   const launchTimerRef = useRef<number | null>(null);
@@ -296,8 +393,8 @@ export default function SetupPage() {
 
                   <div className="grid sm:grid-cols-2 gap-5">
                     {([
-                      { id: 'clinic', icon: Building2, title: 'Clinique', desc: 'Parcours unifié — médecins polyvalents, salle commune.', meta: 'Petites et moyennes structures' },
-                      { id: 'polyclinic', icon: Layers, title: 'Polyclinique', desc: 'Services cloisonnés — chaque spécialité a ses patients et son personnel.', meta: 'Structures multi-spécialités' },
+                      { id: 'clinic', icon: Building2, title: 'Clinique', desc: 'Parcours unifié — 1 à 2 spécialités médicales + plateaux techniques (pharmacie, labo, imagerie).', meta: 'Petites et moyennes structures' },
+                      { id: 'polyclinic', icon: Layers, title: 'Polyclinique', desc: 'Toutes les spécialités sans limite — chaque service a ses patients et son personnel.', meta: 'Structures multi-spécialités' },
                     ] as const).map(({ id, icon: Icon, title, desc, meta }) => (
                       <TiltCard key={id} maxTilt={5} scale={1.01}>
                         <button
@@ -354,43 +451,58 @@ export default function SetupPage() {
                     <RevealTitle text="Composez votre plateau" className="text-3xl font-bold tracking-tight text-slate-900" delay={100} as="h2" />
                     <p className="text-sm text-slate-500 mt-1">Activez uniquement les services que vous proposez.</p>
                   </header>
+
+                  {/* Spécialités médicales — contrainte selon le mode choisi */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">Spécialités médicales</p>
+                      <span className={cn(
+                        'text-[11px] font-bold px-2.5 py-1 rounded-full',
+                        mode === 'clinic' && specialtiesOn >= MAX_SPECIALTIES_CLINIC ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600',
+                      )}>
+                        {mode === 'clinic'
+                          ? `${specialtiesOn}/${MAX_SPECIALTIES_CLINIC} — limite du mode Clinique`
+                          : `${specialtiesOn} activée(s) — mode Polyclinique, illimité`}
+                      </span>
+                    </div>
+                    {moduleError && (
+                      <p className="text-xs font-semibold text-red-600 flex items-center gap-1.5">
+                        ⚠️ {moduleError}
+                      </p>
+                    )}
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {SPECIALTY_DEFS.map(m => (
+                        <ModuleCard
+                          key={m.id}
+                          m={m}
+                          on={activeModules[m.id]}
+                          locked={mode === 'clinic' && !activeModules[m.id] && specialtiesOn >= MAX_SPECIALTIES_CLINIC}
+                          onClick={() => toggleModule(m.id)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Plateaux techniques — toujours disponibles */}
+                  <div className="space-y-3 pt-4 border-t border-slate-200/50">
+                    <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">Plateaux techniques <span className="normal-case font-medium text-slate-400">— disponibles dans les deux modes</span></p>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {PLATFORM_DEFS.map(m => (
+                        <ModuleCard
+                          key={m.id}
+                          m={m}
+                          on={activeModules[m.id]}
+                          onClick={() => toggleModule(m.id)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="flex gap-2">
                     <Button type="button" variant="outline" size="sm" onClick={() => setModulesPreset('essentiel')} className="rounded-full text-xs">L'essentiel</Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setModulesPreset('tout')} className="rounded-full text-xs">Tout activer</Button>
-                  </div>
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {MODULES.map(({ id, label, desc, icon: Icon, tint }, i) => {
-                      const on = activeModules[id];
-                      return (
-                        <motion.button
-                          key={id}
-                          type="button"
-                          onClick={() => toggleModule(id)}
-                          initial={{ opacity: 0, y: 16 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: i * 60, duration: 0.35 }}
-                          whileHover={{ y: -4, scale: 1.02 }}
-                          whileTap={{ scale: 0.97 }}
-                          className={cn(
-                            'relative flex flex-col items-start gap-2.5 p-4 rounded-2xl border-2 text-left transition-colors',
-                            on ? 'border-blue-500/60 bg-gradient-to-br from-blue-50/60 to-white shadow-soft' : 'border-slate-200/60 hover:border-blue-300/50 bg-white/60',
-                          )}
-                        >
-                          <span className={cn('w-10 h-10 rounded-xl grid place-items-center', tint, on && 'ring-2 ring-blue-500/20')}>
-                            <Icon className="w-5 h-5" />
-                          </span>
-                          <span className="font-semibold text-slate-900 text-[13px] leading-tight">{label}</span>
-                          <span className="text-[11px] text-slate-500 leading-snug">{desc}</span>
-                          <motion.span
-                            animate={{ scale: on ? 1 : 0, rotate: on ? 0 : -90 }}
-                            transition={{ type: 'spring', stiffness: 500, damping: 25 }}
-                            className="absolute top-3 right-3 w-5 h-5 rounded-lg bg-blue-600 grid place-items-center"
-                          >
-                            <Check className="w-3 h-3 text-white" />
-                          </motion.span>
-                        </motion.button>
-                      );
-                    })}
+                    <Button type="button" variant="outline" size="sm" onClick={() => setModulesPreset('tout')} className="rounded-full text-xs">
+                      {mode === 'clinic' ? 'Tout activer (respecte la limite Clinique)' : 'Tout activer'}
+                    </Button>
                   </div>
                 </div>
               )}

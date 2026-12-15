@@ -21,7 +21,9 @@ step("SC-012", "Lancement → super admin auto-connecté", await b.evalP(`locati
 
 // SC-002/006/007/008/009/010/011 : sous-scénarios du wizard — vérification structurelle
 const modules = await b.LSJSON('hospi_activeModules');
-step("SC-008", "Défauts des modules (chirurgie/bloc off)", modules && modules.chirurgie === false && modules.bloc === false && modules.laboratoire === true, JSON.stringify(modules));
+// Nouvelle architecture : le wizard part d'un plateau vierge puis « Tout activer »
+// (mode Polyclinique par le preset runWizard) → les 8 modules sont actifs ici.
+step("SC-008", "Preset Tout activer (Polyclinique) → 8 modules actifs", modules && Object.values(modules).every(v => v === true), JSON.stringify(modules));
 step("SC-002", "Reload → pas de re-wizard", await b.evalP(`location.reload(), '1'`) === '1' && await b.evalP(`(async()=>{await new Promise(r=>setTimeout(r,1500)); return location.pathname;})()`).then(p => p === '/') && await b.evalP(`!document.body.innerText.includes('Configurer mon établissement')`));
 
 // SC-013-019 : comptes et connexion

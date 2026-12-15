@@ -100,10 +100,13 @@ export async function runWizard(b, { mode = 'polyclinic', hospital = "Clinique T
   await b.waitText("Configurer mon", 15000);
   await b.clickBtn("Configurer mon"); await b.sleep(1200);
   // Carte mode : cliquer le BOUTON interne de la carte contenant le texte
-  await b.evalP(`(() => { const cards = [...document.querySelectorAll('div')].filter(d => d.textContent.includes('Services cloisonnés') && d.textContent.includes('Polyclinique')); const c = cards[cards.length - 1]; const btn = c ? c.querySelector('button') : null; if (btn) { btn.click(); return 1; } return 0; })()`);
+  // (nouvelle architecture : Polyclinique = « Toutes les spécialités sans limite »)
+  await b.evalP(`(() => { const cards = [...document.querySelectorAll('div')].filter(d => d.textContent.includes('Toutes les spécialités sans limite') && d.textContent.includes('Polyclinique')); const c = cards[cards.length - 1]; const btn = c ? c.querySelector('button') : null; if (btn) { btn.click(); return 1; } return 0; })()`);
   await b.sleep(300);
   await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Clinique'))`, hospital);
   await b.clickBtn("Continuer"); await b.sleep(1000);
+  // Étape 2 : plateau vierge par défaut — activer un preset avant de continuer
+  await b.clickBtn("Tout activer"); await b.sleep(400);
   await b.clickBtn("Continuer"); await b.sleep(1000);
   await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, admin);
   await b.setVal(`document.querySelector('input[type=password]')`, pwd);
