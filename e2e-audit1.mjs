@@ -56,6 +56,20 @@ const evalP = async (expr) => {
 };
 const setVal = (sel, value, evType = "input") => evalP(`(() => { const el = ${sel}; if (!el) return 0; const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : (el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype); Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('${evType}', { bubbles: true })); return 1; })()`);
 const clickBtn = (label) => evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(${JSON.stringify(label)})); if (!b) return 0; b.click(); return 1; })()`);
+// Refonte flux : la clôture passe par le dialog des issues (guérison/transfert/décès)
+const cloturerGueri = async () => {
+  await clickBtn("Clôturer le dossier"); await sleep(600);
+  await clickBtn("Guérison"); await sleep(1500);
+};
+const cloturerTransfert = async (serviceId = null) => {
+  await clickBtn("Clôturer le dossier"); await sleep(600);
+  if (serviceId) {
+    await evalP(`(() => { const s = [...document.querySelectorAll('select')].find(x => x.getAttribute('aria-label') === 'Service cible du transfert'); if (s) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(s, '${serviceId}'); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; } return 0; })()`);
+    await sleep(300);
+  }
+  await clickBtn("Transférer vers"); await sleep(1500);
+};
+
 // Clic déclenchant alert() : ne pas attendre l'évaluation (bloquée par la modale)
 const clickAlert = async (label) => {
   void evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(${JSON.stringify(label)})); if (b) b.click(); return 1; })()`).catch(() => null);
@@ -77,6 +91,8 @@ async function wizardSetup(adminName, adminPwd = "secret123", hospitalName = "Cl
   await clickBtn("Configurer mon"); await sleep(1200);
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Clinique'))`, hospitalName);
   await clickBtn("Continuer"); await sleep(1200);
+  // Refonte flux : étape modules obligatoire (plateau vierge au départ)
+  await clickBtn("Tout activer"); await sleep(400);
   await clickBtn("Continuer"); await sleep(1200);
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, adminName);
   await setVal(`document.querySelector('input[type=password]')`, adminPwd);
@@ -169,9 +185,8 @@ await sleep(800);
 await clickBtn("Diagnostics & Actes"); await sleep(500);
 await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "HTA suspectée — transfert cardiologie");
 await sleep(300);
-await evalP(`(() => { const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'cardiologie')); Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, 'cardiologie'); sel.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
-await sleep(300);
-await clickBtn("Transférer & Clôturer"); await sleep(1000);
+// Refonte flux : le service se choisit DANS le dialog de clôture
+await cloturerTransfert("cardiologie"); await sleep(300);
 const t1b = await getPat("Fatou Camara");
 step("T1-transfert-statut", t1b.status === "waiting_payment" && t1b.consultationFeePaid === false && t1b.targetService === "cardiologie",
   `${t1b.status}/${t1b.consultationFeePaid}/${t1b.targetService}`);
@@ -221,8 +236,8 @@ await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder
 await sleep(300);
 await evalP(`(() => { const cb = [...document.querySelectorAll('input[type=checkbox]')].find(c => c.closest('label') && c.closest('label').textContent.includes('Hospitaliser')); if (cb) cb.click(); return 1; })()`);
 await sleep(400);
-const btnLabel = await evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Hospitaliser & Clôturer')); return b ? b.textContent.trim() : 'ABSENT'; })()`);
-await clickBtn("Hospitaliser & Clôturer"); await sleep(1000);
+const btnLabel = await evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Hospitaliser & poursuivre')); return b ? b.textContent.trim() : 'ABSENT'; })()`);
+await clickBtn("Hospitaliser & poursuivre"); await sleep(1000);
 const t4pat = await getPat("Boubacar Sow");
 step("T4-hospitalisation", t4pat.status === "hospitalized", `${t4pat.status} (bouton=${btnLabel})`);
 const badge = await evalP(`document.body.innerText.includes('Hospitalisé')`);
@@ -247,14 +262,15 @@ await clickBtn("Diagnostics & Actes"); await sleep(500);
 const diagB = await evalP(`(() => { const t = [...document.querySelectorAll('textarea')].find(x => x.placeholder && x.placeholder.includes('Conclusion après analyse')); return t ? t.value : 'ABSENT'; })()`);
 const transfB = await evalP(`(() => { const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'cardiologie')); return sel ? sel.value : 'ABSENT'; })()`);
 const hospB = await evalP(`(() => { const cb = [...document.querySelectorAll('input[type=checkbox]')].find(c => c.closest('label') && c.closest('label').textContent.includes('Hospitaliser')); return cb ? cb.checked : null; })()`);
-step("T5-non-contamination", diagB === "" && transfB === "" && hospB === false, `diag="${diagB.slice(0, 20)}", transfert="${transfB}", hosp=${hospB}`);
+// la checkbox hospitalize a disparu (bouton dédié)
+step("T5-non-contamination", diagB === "" && (transfB === "" || transfB === "ABSENT") && (hospB === false || hospB === null), `diag="${diagB.slice(0, 20)}", transfert="${transfB}", hosp=${hospB}`);
 
 // ═══ T6 (R2) : dossiers clôturés en fin de file ═══
 await selCard("Jean Dupont"); await sleep(700);
 await clickBtn("Diagnostics & Actes"); await sleep(500);
 await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Episode résolu");
 await sleep(250);
-await clickBtn("Clôturer la Consultation"); await sleep(1000);
+await cloturerGueri(); await sleep(300);
 const premiereCarte = await evalP(`(() => { const c = [...document.querySelectorAll('div')].filter(d => String(d.className).includes('cursor-pointer')); return c.length ? c[0].textContent.replace(/\\s+/g, ' ').slice(0, 80) : 'VIDE'; })()`);
 const jeanPremier = premiereCarte.includes("Jean Dupont");
 const traitePremier = premiereCarte.includes("Traité");

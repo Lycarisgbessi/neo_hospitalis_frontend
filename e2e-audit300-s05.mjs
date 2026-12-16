@@ -1,5 +1,5 @@
 // ═══ AUDIT 300 — SECTION 5 : Consultations & dossier médical (SC-111→162) ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, cloturerGueri, cloturerTransfert } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT 300 §5 (Consultations)");
@@ -76,7 +76,7 @@ await b.clickBtn("Examen Clinique"); await b.sleep(500);
 await b.evalP(`(() => { const set=(ph,v)=>{const t=[...document.querySelectorAll('textarea')].find(x=>x.placeholder===ph); if(t){Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(t,v); t.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return 0;}; set('Médicaments, aliments...','Allergie: pénicilline'); return 1; })()`);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(500);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Rhume — clôture");
-await b.clickBtn("Clôturer la Consultation"); await b.sleep(1000);
+await cloturerGueri(b);
 await admettre(b, "TEST-Delta", 60, 'general');
 await loginAs(b, "Dr Test Admin", "admin2024");
 await payer(b, "TEST-Delta");
@@ -149,7 +149,7 @@ step("SC-140", "Renouvellement chronique → nouvel ordre + traçabilité", rene
 
 // SC-142 : clôture simple (Bravo)
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Suivi — clôture");
-await b.clickBtn("Clôturer la Consultation"); await b.sleep(1000);
+await cloturerGueri(b);
 step("SC-142", "Clôture simple → treated", (await b.getPat("TEST-Bravo")).status === 'treated');
 
 // SC-143/145 : transfert
@@ -157,11 +157,13 @@ await b.nav("/doctor"); await b.sleep(700);
 await b.selCard("TEST-Echo"); await b.sleep(700);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(500);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Cardio — transfert cardiologie");
-await b.evalP(`(() => { const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='cardiologie')); Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s,'cardiologie'); s.dispatchEvent(new Event('change',{bubbles:true})); return 1; })()`);
-await b.sleep(300);
+// Refonte flux : le select de transfert vit DANS le dialog de clôture
+await b.clickBtn("Clôturer le dossier"); await b.sleep(600);
 const transferOpts = await b.evalP(`(() => { const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='cardiologie')); return s ? [...s.options].map(o=>o.value).join(',') : 'NF'; })()`);
 step("SC-145", "Options de transfert (modules actifs)", transferOpts.includes('cardiologie') && transferOpts.includes('gynecologie'), transferOpts);
-await b.clickBtn("Transférer & Clôturer"); await b.sleep(1000);
+await b.evalP(`(() => { const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='cardiologie')); Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s,'cardiologie'); s.dispatchEvent(new Event('change',{bubbles:true})); return 1; })()`);
+await b.sleep(300);
+await b.clickBtn("Transférer vers"); await b.sleep(1500);
 const echo = await b.getPat("TEST-Echo");
 step("SC-143", "Clôture transfert → waiting_payment + cible + refacturation", echo?.status === 'waiting_payment' && echo?.targetService === 'cardiologie' && echo?.consultationFeePaid === false, `${echo?.status}/${echo?.targetService}`);
 
@@ -172,7 +174,7 @@ await b.clickBtn("Diagnostics & Actes"); await b.sleep(500);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Pneumonie — hospitalisation");
 await b.evalP(`(() => { const cb=[...document.querySelectorAll('input[type=checkbox]')].find(c=>c.closest('label')&&c.closest('label').textContent.includes('Hospitaliser')); if(cb)cb.click(); return 1; })()`);
 await b.sleep(300);
-await b.clickBtn("Hospitaliser & Clôturer"); await b.sleep(1000);
+await b.clickBtn("Hospitaliser & poursuivre"); await b.sleep(1000);
 const hosp = await b.getPat("TEST-Hosp");
 step("SC-146", "Hospitalisation → hospitalized + hospitalizedAt", hosp?.status === 'hospitalized' && Boolean(hosp?.hospitalizedAt), `${hosp?.status}/${hosp?.hospitalizedAt || 'null'}`);
 

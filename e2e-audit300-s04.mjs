@@ -1,5 +1,5 @@
 // ═══ AUDIT 300 — SECTION 4 : Caisse & facturation (SC-085→110) ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, cloturerGueri, cloturerTransfert } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT 300 §4 (Caisse)");
@@ -27,7 +27,7 @@ await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder 
 await b.sleep(200);
 await b.clickBtn("Valider & Enregistrer"); await b.sleep(800);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Infection ORL — clôture simple");
-await b.clickBtn("Clôturer la Consultation"); await b.sleep(1000);
+await cloturerGueri(b);
 
 // Alpha : transfert gynéco → waiting_payment
 await b.selCard("TEST-Alpha"); await b.sleep(700);
@@ -35,7 +35,7 @@ await b.clickBtn("Diagnostics & Actes"); await b.sleep(500);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "HTA — transfert gynéco");
 await b.evalP(`(() => { const s=[...document.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value==='gynecologie')); if(s){Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s,'gynecologie'); s.dispatchEvent(new Event('change',{bubbles:true})); return 1;} return 'NO SELECT'; })()`);
 await b.sleep(300);
-await b.clickBtn("Transférer & Clôturer"); await b.sleep(1000);
+await cloturerTransfert(b, "gynecologie");
 
 // ── Caisse ──
 await loginAs(b, "Dr Test Admin", "admin2024");

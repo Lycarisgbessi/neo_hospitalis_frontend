@@ -1,15 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp, generateId } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
-import { Camera, Image as ImageIcon, AlertTriangle, CheckCircle, FileText, Wrench, PackagePlus, HardDrive } from 'lucide-react';
+import { Camera, Image as ImageIcon, AlertTriangle, CheckCircle, FileText, Wrench, PackagePlus, Upload, X } from 'lucide-react';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
+import { parseImagerieOrder } from '../lib/automatisation';
+import { useToast } from '../components/Toast';
+
+/** Taille max d'un cliché chargé (dataURL dans localStorage). */
+const MAX_IMAGE_SIZE = 2 * 1024 * 1024;
 
 export default function ImageriePage() {
-  const { patients, orders, completeOrder, updatePatient, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser } = useApp();
+  const { patients, orders, completeOrder, pushPatientRecord, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser } = useApp();
+  const toast = useToast();
   const { registerPage, unregisterPage } = useAI();
   
   const imagerieOrders = orders.filter(o => o.type === 'imagerie');
@@ -28,7 +34,13 @@ export default function ImageriePage() {
   const [reportProtocol, setReportProtocol] = useState('');
   const [reportFindings, setReportFindings] = useState('');
   const [reportConclusion, setReportConclusion] = useState('');
+  // Refonte flux : clichés = VRAIS fichiers (dataURL ≤ 2 Mo) avec aperçu
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Refonte flux : titre déduit AUTOMATIQUEMENT de la prescription (Type + Région)
+  // — non éditable sauf si l'ordre n'en porte pas
+  const [titleAuto, setTitleAuto] = useState<string | null>(null);
+  const effectiveTitle = titleAuto ?? reportTitle;
   
   const [poItems, setPoItems] = useState('');
   const [poAmount, setPoAmount] = useState('');
@@ -63,6 +75,42 @@ export default function ImageriePage() {
     return () => unregisterPage();
   }, [registerPage, unregisterPage, paidOrders]);
 
+  // Refonte flux : à l'ouverture d'un examen, le titre est déduit de la
+  // prescription (Type + Région) — le radiologue ne le retape pas.
+  const openReport = (orderId: string) => {
+    const order = orders.find(o => o.id === orderId);
+    setSelectedOrder(orderId);
+    setReportTitle('');
+    setReportProtocol('');
+    setReportFindings('');
+    setReportConclusion('');
+    setUploadedImages([]);
+    setTitleAuto(null);
+    if (order) {
+      const info = parseImagerieOrder(order.details);
+      setTitleAuto(info.title !== 'Examen d\'imagerie' ? info.title : null);
+    }
+  };
+
+  // Refonte flux : chargement RÉEL de clichés depuis l'ordinateur
+  // (dataURL ≤ 2 Mo — pattern d'upload réel de DoctorPage)
+  const handleImageUpload = (files: FileList | null) => {
+    if (!files) return;
+    Array.from(files).forEach(file => {
+      if (file.size > MAX_IMAGE_SIZE) {
+        toast.error(`${file.name} dépasse 2 Mo — cliché ignoré.`);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setUploadedImages(prev => [...prev, reader.result as string]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleComplete = () => {
     if (selectedOrder) {
       const order = orders.find(o => o.id === selectedOrder);
@@ -72,23 +120,21 @@ export default function ImageriePage() {
       // consulte le CR en temps réel dans l'onglet Historique (comme au labo).
       const patient = patients.find(p => p.id === order?.patientId);
       if (patient && order) {
-        const newRecord = {
-          id: generateId('IMA-RES'),
-          date: new Date().toISOString(),
+        pushPatientRecord(patient.id, {
           type: 'imagerie_result',
-          summary: reportTitle,
+          summary: effectiveTitle,
           details: {
             protocole: reportProtocol,
             constatations: reportFindings,
             conclusion: reportConclusion,
-            cliches: uploadedImages.join(', '),
+            // Refonte flux : dataURLs réels (aperçus dans le dossier) + compat texte
+            clichesData: uploadedImages,
+            cliches: `${uploadedImages.length} cliché(s) joint(s)`,
             prescripteur: order.prescribedBy,
             realizePar: currentUser?.name || 'Technicien Imagerie',
-          }
-        };
-        updatePatient(patient.id, {
-          medicalRecords: [...(patient.medicalRecords || []), newRecord]
+          },
         });
+        toast.success('Compte-rendu signé et transmis au prescripteur.');
       }
 
       setSelectedOrder(null);
@@ -97,11 +143,8 @@ export default function ImageriePage() {
       setReportFindings('');
       setReportConclusion('');
       setUploadedImages([]);
+      setTitleAuto(null);
     }
-  };
-
-  const handleMockUpload = () => {
-    setUploadedImages([...uploadedImages, `dicom-simulate-${Date.now()}.dcm`]);
   };
 
   const handleCreatePO = () => {
@@ -168,7 +211,7 @@ export default function ImageriePage() {
                         </div>
                         <p className="text-sm text-slate-500">N° {ord.id} • Prescrit par {ord.prescribedBy}</p>
                       </div>
-                      <Button size="lg" onClick={() => setSelectedOrder(ord.id)} className="bg-cyan-600 hover:bg-cyan-700 shadow-sm">
+                      <Button size="lg" onClick={() => openReport(ord.id)} className="bg-cyan-600 hover:bg-cyan-700 shadow-sm">
                         Rédiger le CR
                       </Button>
                     </div>
@@ -276,9 +319,16 @@ export default function ImageriePage() {
           <p className="text-sm text-slate-600">Rédigez le compte-rendu radiologique officiel qui sera intégré au dossier du patient.</p>
           
           <div className="space-y-4">
+             {/* Refonte flux : titre AUTOMATIQUE depuis la prescription — non retapé */}
              <div>
-                <label htmlFor="f-imageriepage-279" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Titre de l'Examen</label>
-                <Input id="f-imageriepage-279" value={reportTitle} onChange={e => setReportTitle(e.target.value)} placeholder="Ex: Échographie Abdomino-Pelvienne" className="font-semibold text-slate-900 border-slate-300" />
+                <label htmlFor="f-imageriepage-279" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">
+                  Titre de l'Examen {titleAuto && <span className="normal-case font-medium text-cyan-600">— repris de la prescription de {orders.find(o => o.id === selectedOrder)?.prescribedBy}</span>}
+                </label>
+                {titleAuto ? (
+                  <div id="f-imageriepage-279" className="h-11 px-3 flex items-center bg-cyan-50 rounded-md border border-cyan-200 font-semibold text-slate-900">{titleAuto}</div>
+                ) : (
+                  <Input id="f-imageriepage-279" value={reportTitle} onChange={e => setReportTitle(e.target.value)} placeholder="Ex: Échographie Abdomino-Pelvienne" className="font-semibold text-slate-900 border-slate-300" />
+                )}
              </div>
              <div>
                 <label htmlFor="f-imageriepage-283" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Technique / Protocole</label>
@@ -308,22 +358,31 @@ export default function ImageriePage() {
                 ></textarea>
              </div>
 
+             {/* Refonte flux : chargement RÉEL de clichés depuis l'ordinateur */}
              <div className="pt-4 border-t border-slate-100">
-                <label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Sauvegarde Locale PACS / DICOM (Simulation)</label>
+                <label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Clichés associés (images DICOM/JPG/PNG — ≤ 2 Mo chacun)</label>
                 <div className="flex flex-wrap gap-2 mb-2">
                    {uploadedImages.map((img, i) => (
-                      <Badge key={i} variant="outline" className="bg-slate-50 flex items-center space-x-2 py-1.5"><HardDrive className="w-3 h-3 text-cyan-600 mr-2"/> {img}</Badge>
+                      <div key={i} className="relative group">
+                        <img src={img} alt={`Cliché ${i + 1}`} className="w-20 h-20 object-cover rounded-lg border-2 border-cyan-200 cursor-zoom-in" onClick={() => window.open(img, '_blank')} />
+                        <button type="button" onClick={() => setUploadedImages(prev => prev.filter((_, j) => j !== i))}
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-600 text-white grid place-items-center text-[10px] shadow hover:bg-red-700" aria-label={`Retirer le cliché ${i + 1}`}>
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
                    ))}
                 </div>
-                <Button variant="outline" onClick={handleMockUpload} className="w-full border-dashed text-slate-500">
-                   <ImageIcon className="w-4 h-4 mr-2" /> Joindre / Lier des clichés associés
+                <input ref={fileInputRef} type="file" multiple accept="image/*,.dcm" className="hidden"
+                  onChange={e => { handleImageUpload(e.target.files); e.target.value = ''; }} />
+                <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="w-full border-dashed text-cyan-700 border-cyan-300 hover:bg-cyan-50">
+                   <Upload className="w-4 h-4 mr-2" /> Joindre / Lier des clichés associés (parcourir l'ordinateur)
                 </Button>
              </div>
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setSelectedOrder(null)}>Annuler</Button>
-          <Button onClick={handleComplete} disabled={!reportConclusion || !reportTitle} className="bg-cyan-600 hover:bg-cyan-700">
+          <Button onClick={handleComplete} disabled={!reportConclusion || !effectiveTitle} className="bg-cyan-600 hover:bg-cyan-700">
             Signer le CR & Transmettre
           </Button>
         </DialogFooter>

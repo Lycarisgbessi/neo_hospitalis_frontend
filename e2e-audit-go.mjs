@@ -1,5 +1,5 @@
 // ═══ AUDIT GO — E2E de la grille Gynécologie-Obstétrique (scénarios clés G-001→300) ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount, cloturerGueri } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT GO (Maternité)");
@@ -108,7 +108,7 @@ await b.clickBtn("Diagnostics & Actes"); await b.sleep(500);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Césarienne réalisée — suite immédiate simple");
 await b.evalP(`(() => { const cb=[...document.querySelectorAll('input[type=checkbox]')].find(c=>c.closest('label')&&c.closest('label').textContent.includes('Hospitaliser la patiente')); if(cb){cb.click(); return 1;} return 0; })()`);
 await b.sleep(400);
-await b.clickBtn("Hospitaliser & Clôturer"); await b.sleep(1200);
+await b.clickBtn("Hospitaliser & poursuivre"); await b.sleep(1200);
 const alphaOrders = await b.getOrders((await b.getPat("GO-Alpha")).id);
 const forfait = alphaOrders.find(o => o.type === 'forfait');
 step("G-185", "Forfait Césarienne créé à la clôture (1 200 000 FG)", Boolean(forfait) && forfait?.fee === 1200000, JSON.stringify(forfait ? [forfait.type, forfait.fee] : null));
@@ -128,7 +128,7 @@ await b.sleep(400);
 await b.evalP(`(() => { const labels=[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Dilatation')); const inp=labels?.closest('div')?.querySelector('input'); if(inp){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(inp,'6'); inp.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return 0; })()`);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(500);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Travail en cours — surveillance");
-await b.clickBtn("Enregistrer & Clôturer"); await b.sleep(1200);
+await cloturerGueri(b); await b.sleep(500);
 // Ré-ouvrir le dossier traité → Nouvelle Consultation → bloc accouchement → partogramme 2 points
 await b.selCard("GO-Alpha"); await b.sleep(800);
 await b.clickBtn("Nouvelle Consultation"); await b.sleep(600);
@@ -202,7 +202,7 @@ await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Césarienne programmée");
 await b.evalP(`(() => { const cb=[...document.querySelectorAll('input[type=checkbox]')].find(c=>c.closest('label')&&c.closest('label').textContent.includes('Hospitaliser')); if(cb)cb.click(); return 1; })()`);
 await b.sleep(300);
-await b.clickBtn("Hospitaliser & Clôturer"); await b.sleep(1000);
+await b.clickBtn("Hospitaliser & poursuivre"); await b.sleep(1000);
 await b.nav("/bloc"); await b.sleep(700);
 const hasPatient = await b.evalP(`document.body.innerText.includes('GO-Bloc')`);
 step("G-176b", "Patiente hospitalisée listée au bloc", hasPatient);

@@ -1,5 +1,5 @@
 // ═══ AUDIT HIS — vérification des failles de logique corrigées ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount, cloturerGueri } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT HIS (failles de logique)");
@@ -13,7 +13,7 @@ await b.nav("/doctor"); await b.sleep(600);
 await b.selCard("HIS-Refund"); await b.sleep(600);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Consultation simple — clôture");
-await b.clickBtn("Clôturer la Consultation"); await b.sleep(1000);
+await cloturerGueri(b);
 // Le patient est traité ; la consultation payée figure dans l'historique des paiements → rembourser
 await b.nav("/caisse"); await b.waitText("Facturations en Attente", 8000); await b.sleep(500);
 await b.evalP(`(() => { const li=[...document.querySelectorAll('li')].find(l=>l.textContent.includes('HIS-Refund')); const btn=li?[...li.querySelectorAll('button')].find(x=>x.textContent.trim()==='Rembourser'):null; if(btn){btn.click(); return 1;} return 0; })()`);
@@ -36,7 +36,12 @@ await b.evalP(`(() => { const o=JSON.parse(localStorage.getItem('hospi_orders'))
 await createAccount(b, "Technicien Laboratoire", "HIS-Labo", "demo1234");
 await b.nav("/labo"); await b.waitText("Laboratoire", 8000); await b.sleep(600);
 await b.clickBtn("Saisir les résultats"); await b.sleep(600);
-await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder.includes('Hémoglobine'))`, "Hémoglobine");
+// Refonte flux (ISO 15189) : le paramètre se choisit dans le CATALOGUE —
+// unité, référence et flag viennent automatiquement du référentiel
+// Refonte flux (ISO 15189) : la ligne préremplie porte 'NFS' (libre) —
+// saisir 'Hémoglobine' déclenche l'auto-fill unité/référence du catalogue
+await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Paramètre libre')`, "Hémoglobine");
+await b.sleep(300);
 await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Valeur')`, "13");
 await b.sleep(200);
 await b.clickBtn("Signer & Transmettre"); await b.sleep(1000);
@@ -73,7 +78,7 @@ await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Surveillance — hospitalisation");
 await b.evalP(`(() => { const cb=[...document.querySelectorAll('input[type=checkbox]')].find(c=>c.closest('label')&&c.closest('label').textContent.includes('Hospitaliser le patient')); if(cb){cb.click(); return 1;} return 0; })()`);
 await b.sleep(300);
-await b.clickBtn("Hospitaliser & Clôturer"); await b.sleep(1200);
+await b.clickBtn("Hospitaliser & poursuivre"); await b.sleep(1200);
 await b.nav("/reception"); await b.waitText("Admission Patient", 8000); await b.sleep(400);
 console.log("DBG hospitalisés:", await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).filter(p=>p.status==='hospitalized').map(p=>p.name).join(',') || 'AUCUN'`));
 const bedPatSet = await b.evalP(`(() => { const s=document.getElementById('bed-patient'); if(s && [...s.options].some(o=>o.value)){Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s, [...s.options].find(o=>o.value).value); s.dispatchEvent(new Event('change',{bubbles:true})); return 'SET';} return 'NO BED-PATIENT OPTIONS'; })()`);
@@ -201,7 +206,10 @@ await b.nav("/labo"); await b.sleep(700);
 console.log("DBG file labo:", await b.evalP(`(() => { const btn=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Saisir les résultats'); return btn ? 'BON VISIBLE' : 'FILE VIDE'; })()`));
 await b.clickBtn("Saisir les résultats"); await b.sleep(600);
 console.log("DBG dialog labo:", await b.evalP(`document.body.innerText.includes('Saisie Professionnelle')`));
-await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder.includes('Hémoglobine'))`, "Hémoglobine");
+// Refonte flux (ISO 15189) : la ligne préremplie porte 'NFS' (champ libre) —
+// saisir 'Hémoglobine' déclenche l'auto-fill unité/référence du catalogue
+await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Paramètre libre')`, "Hémoglobine");
+await b.sleep(300);
 await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Valeur')`, "6");
 await b.sleep(400);
 console.log("DBG rows:", await b.evalP(`JSON.stringify([...document.querySelectorAll('input')].filter(x=>x.placeholder.includes('Hémoglobine')||x.placeholder==='Valeur').map(x=>x.value))`));

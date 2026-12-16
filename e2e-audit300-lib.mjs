@@ -114,6 +114,21 @@ export async function runWizard(b, { mode = 'polyclinic', hospital = "Clinique T
   await b.clickBtn("Lancer Hospitalis"); await b.sleep(3500);
 }
 
+
+// Refonte flux : la clôture passe par le dialog des issues (guérison/transfert/décès).
+export async function cloturerGueri(b) {
+  await b.clickBtn("Clôturer le dossier"); await b.sleep(600);
+  await b.clickBtn("Guérison"); await b.sleep(1500);
+}
+export async function cloturerTransfert(b, serviceId = null) {
+  await b.clickBtn("Clôturer le dossier"); await b.sleep(600);
+  if (serviceId) {
+    await b.evalP(`(() => { const s = [...document.querySelectorAll('select')].find(x => x.getAttribute('aria-label') === 'Service cible du transfert'); if (s) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(serviceId)}); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; } return 0; })()`);
+    await b.sleep(300);
+  }
+  await b.clickBtn("Transférer vers"); await b.sleep(1500);
+}
+
 /** Créer un compte via l'auth (déconnexion préalable). */
 export async function createAccount(b, roleLabel, name, pwd = "demo1234", service = null) {
   await logout(b);

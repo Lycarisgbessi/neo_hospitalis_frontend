@@ -8,6 +8,8 @@ import { Textarea } from '../components/ui/Textarea';
 import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
+import { ResultsInboxCard } from '../components/ResultsInboxCard';
+import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
 import { computeCpnAlerts, computeAccouchementAlerts, computeDpaFromDdr, computeSaFromDdr, buildPartogramme, checkPartogrammeAlert, nextVatDose, VAT_CALENDAR } from '../lib/maternite';
@@ -20,7 +22,7 @@ import { SgbvPanel, InfertilityPanel } from '../components/SgbvPanel';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
-import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, Baby, Users, AlertCircle, History, Mic, X, ShieldAlert, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, Baby, Users, AlertCircle, History, Mic, X, ShieldAlert, CheckCircle2, AlertTriangle, Hospital } from 'lucide-react';
 
 /** Champs communs à toutes les consultations gynéco-obstétricales. */
 const GYNECO_COMMON: Record<string, string> = {
@@ -99,7 +101,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath , startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -194,7 +196,10 @@ export default function GynecoPage() {
 
   const [activeTab, setActiveTab] = useState('consultation');
   const [isNewConsultationEnabled, setIsNewConsultationEnabled] = useState(false);
-  const [consultType, setConsultType] = useState('generale'); // generale, gyneco, cpn, suivi, pf, accouchement, postpartum
+  type ConsultType = 'generale' | 'gyneco' | 'cpn' | 'suivi' | 'accouchement' | 'postpartum' | 'pf';
+  const [consultType, setConsultType] = useState<ConsultType>('generale'); // generale, gyneco, cpn, suivi, pf, accouchement, postpartum
+  // Refonte flux : dialog des issues de clôture (guérison / transfert / décès)
+  const [showClotureDialog, setShowClotureDialog] = useState(false);
 
   // Common Form State
   const [vitals, setVitals] = useState({ temperature: '', bloodPressure: '', heartRate: '', respiratoryRate: '', o2Saturation: '', weight: '', height: '', bmi: '' });
@@ -441,6 +446,8 @@ export default function GynecoPage() {
     setSelectedPatientId(id);
     // Fix #6 : marquer le patient comme en cours de consultation par ce médecin
     if (startConsultation) startConsultation(id);
+    // Refonte flux : un épisode de soins actif est ouvert/réutilisé dès la sélection
+    openCareEpisode(id);
     setIsNewConsultationEnabled(false);
     const p = patients.find(patient => patient.id === id);
     if (p?.status === 'treated') {
@@ -451,6 +458,9 @@ export default function GynecoPage() {
       if (p?.gynecoTriage?.motifPrincipal) {
         setChiefComplaint(p.gynecoTriage.motifPrincipal);
       }
+      // Refonte flux : type d'évaluation déduit AUTOMATIQUEMENT du triage
+      const mapped = TRIAGE_TYPE_MAP[p?.gynecoTriage?.motifPrincipal ?? ''];
+      if (mapped) setConsultType(mapped);
     }
   };
 
@@ -459,15 +469,12 @@ export default function GynecoPage() {
     setActiveTab('consultation');
   };
 
-  const processCloturer = () => {
-    if (!selectedPatientId || !currentUser) return;
-
-    // Audit Y3 : validation inline (plus d'alert() bloquant, cohérent avec DoctorPage)
-    if (!finalDiagnosis.trim()) {
-      setFormError("Veuillez renseigner le diagnostic retenu avant de clôturer.");
-      return;
-    }
-    setFormError('');
+  // Refonte flux : sauvegarde partagée de la consultation spécialisée — utilisée
+  // par processHospitaliser ET processCloturer. Contient les effets de bord
+  // métier attachés à la SAUVEGARDE (pas à l'aboutissement) : épisode de
+  // grossesse (CPN 1 / accouchement) + forfait obstétrique.
+  const saveSpecialtyConsultation = (diagnosisValue: string): Consultation | null => {
+    if (!selectedPatientId || !currentUser) return null;
 
     let specialtyData: Record<string, unknown> = {};
     if (consultType === 'gyneco') specialtyData = gyneco;
@@ -502,13 +509,14 @@ export default function GynecoPage() {
       physicalExam: { inspection: '', palpation: '', percussion: '', auscultation: '' },
       anamnese: '',
       differentialDiagnosis,
-      finalDiagnosis,
+      finalDiagnosis: diagnosisValue,
       status: 'completed',
       specialtyType: consultType,
       specialtyData
     };
 
     addConsultation(newConsultation);
+    attachConsultationToEpisode(selectedPatientId, newConsultation.id);
 
     // P1-D : épisode de grossesse — ouverture auto à la CPN 1
     if (consultType === 'cpn' && cpn.typeCpn.startsWith('CPN 1')) {
@@ -524,7 +532,7 @@ export default function GynecoPage() {
       if (activeEp) closePregnancyEpisode(activeEp.id, 'accouchement');
     }
 
-    // Audit GO : forfait obstétrique à la clôture d'un accouchement (VB ou césarienne)
+    // Audit GO : forfait obstétrique à l'enregistrement d'un accouchement (VB ou césarienne)
     if (consultType === 'accouchement') {
       const mode = (accouchement.mode || '').toLowerCase();
       const isCesarean = mode.includes('césarienne') || mode.includes('cesarienne');
@@ -540,19 +548,77 @@ export default function GynecoPage() {
         prescribedBy: currentUser?.name || 'Maternité',
       });
     }
-    
+
+    return newConsultation;
+  };
+
+  // Refonte flux : hospitalisation DÉCOUPLÉE de la clôture — diagnostic
+  // facultatif, les soins continuent, l'aboutissement viendra plus tard.
+  const processHospitaliser = () => {
+    if (!selectedPatientId || !currentUser) return;
+    setFormError('');
+
+    const newConsultation = saveSpecialtyConsultation(finalDiagnosis || 'En cours d\'investigation');
+    if (!newConsultation) return;
+    hospitalizePatient(selectedPatientId);
     updatePatient(selectedPatientId, {
-      // Hospitalisation prioritaire ; sinon transfert → retour à la caisse
-      // (waiting_payment) pour refacturation ; sinon sortie (treated).
-      status: hospitalize ? 'hospitalized' : transferTarget ? 'waiting_payment' : 'treated',
-      // Fix : horodater l'admission — dischargePatient et le badge "depuis X j" s'appuient sur ce champ
-      ...(hospitalize ? { hospitalizedAt: new Date().toISOString() } : {}),
-      ...(transferTarget && !hospitalize ? { targetService: transferTarget, consultationFeePaid: false } : {}),
+      history: [...(selectedPatient?.history || []), newConsultation.id]
+    });
+    resetForms();
+    setIsNewConsultationEnabled(false);
+    setActiveTab('history');
+  };
+
+  // Refonte flux : clôture = ABOUTISSEMENT (guérison ou transfert ; décès via
+  // declareDeath). Diagnostic requis uniquement pour la guérison. Pour une
+  // patiente hospitalisée, la sortie passe par dischargePatient (lit + résumé).
+  const processCloturer = (outcome: 'gueri' | 'transfert') => {
+    if (!selectedPatientId || !currentUser) return;
+
+    // Audit Y3 : validation inline (plus d'alert() bloquant, cohérent avec DoctorPage)
+    if (outcome === 'gueri' && !finalDiagnosis.trim()) {
+      setFormError("Le diagnostic retenu est requis pour clôturer en guérison. Sinon, hospitalisez la patiente pour poursuivre les soins.");
+      return;
+    }
+    setFormError('');
+
+    const newConsultation = saveSpecialtyConsultation(finalDiagnosis || 'Transfert en cours de prise en charge');
+    if (!newConsultation) return;
+
+    const wasHospitalized = selectedPatient?.status === 'hospitalized';
+    if (wasHospitalized) {
+      // Sortie d'hospitalisation tracée (lit + résumé + épisode fermé)
+      dischargePatient(selectedPatientId, undefined, { issue: outcome, diagnosis: finalDiagnosis });
+    } else {
+      closeCareEpisode(
+        episodes.find(e => e.patientId === selectedPatientId && e.status === 'active')?.id ?? '',
+        outcome
+      );
+    }
+
+    updatePatient(selectedPatientId, {
+      // Transfert → retour à la caisse (waiting_payment) pour refacturation ;
+      // guérison → sortie (treated).
+      status: outcome === 'transfert' ? 'waiting_payment' : 'treated',
+      ...(outcome === 'transfert' ? { targetService: transferTarget, consultationFeePaid: false } : {}),
       history: [...(selectedPatient?.history || []), newConsultation.id]
     });
 
     setHospitalize(false);
-    
+
+    resetForms();
+    setIsNewConsultationEnabled(false);
+    setActiveTab('history');
+  };
+
+  // Refonte flux : issue décès depuis le dialog de clôture — délègue au flux
+  // declareDeath existant (prompt type, certificat, traçabilité).
+  const processDeces = () => {
+    if (!selectedPatientId) return;
+    const type = window.prompt('Type de décès — saisir exactement : maternel, mort-ne, ou autre', 'maternel');
+    if (!type) return;
+    const note = window.prompt('Cause / note du décès (optionnel) :', '') ?? '';
+    declareDeath(selectedPatientId, type === 'maternel' ? 'maternel' : type === 'mort-ne' ? 'mort-ne' : 'autre', note);
     resetForms();
     setIsNewConsultationEnabled(false);
     setActiveTab('history');
@@ -620,15 +686,28 @@ export default function GynecoPage() {
     <ConsultationSpecialtyDetails cons={cons} />
   );
 
-  const consultTypes = [
-    { id: 'generale', label: 'Consultation Générale' },
-    { id: 'gyneco', label: 'Gynécologique' },
-    { id: 'cpn', label: 'Consul. Prénatale (CPN)' },
-    { id: 'suivi', label: 'Suivi de Grossesse' },
-    { id: 'accouchement', label: 'Accouchement' },
-    { id: 'postpartum', label: 'Post-Partum' },
-    { id: 'pf', label: 'Planification Familiale' }
+  // Refonte flux : chaque type d'évaluation porte SON usage — le médecin voit
+  // quand le choisir et sait que seuls les champs du type choisi sont demandés.
+  const consultTypes: { id: ConsultType; label: string; desc: string; when: string }[] = [
+    { id: 'generale', label: 'Consultation Générale', desc: 'Examen gynécologique général (douleurs, saignements, pertes, sein...).', when: 'Patiente venue pour un problème gynécologique sans lien avec une grossesse (ex : douleur pelvienne, infection, bilan).' },
+    { id: 'gyneco', label: 'Gynécologique', desc: 'Examen gynécologique complet : speculum, TV, seins, frottis, écho.', when: 'Consultation gynécologique dédiée (dépistage, infection, pathologie gynécologique, bilan d\'infertilité).' },
+    { id: 'cpn', label: 'Consul. Prénatale (CPN)', desc: 'Consultation prénatale : DDR/DPA, SA, BCF, MAF, œdèmes, protéinurie.', when: '1ʳᵉ consultation ou CPN d\'une grossesse en cours — ouvre le calendrier OMS 8 contacts à la CPN 1.' },
+    { id: 'suivi', label: 'Suivi de Grossesse', desc: 'Consultations de suivi : mêmes champs que la CPN, hors CPN 1.', when: 'La grossesse est déjà suivie (CPN 1 faite) — rendez-vous de suivi du calendrier.' },
+    { id: 'accouchement', label: 'Accouchement', desc: 'Admission en travail et naissance : dilatation, mode, Apgar, délivrance.', when: 'Patiente en travail ou accouchement à documenter (le partogramme temps réel vit dans la Salle de Naissance).' },
+    { id: 'postpartum', label: 'Post-Partum', desc: 'Suite de couches : involution utérine, lochies, cicatrice, allaitement.', when: 'Patiente ayant accouché — contrôle du post-partum immédiat ou de la période des suites.' },
+    { id: 'pf', label: 'Planification Familiale', desc: 'Contraception : choix de méthode (10 méthodes), épisodes PF, rappels.', when: 'Patiente venue pour contraception / planification familiale — PAS pour un problème gynécologique.' },
   ];
+
+  // Refonte flux : mapping triage → type d'évaluation (pré-remplissage auto)
+  const TRIAGE_TYPE_MAP: Record<string, ConsultType> = {
+    'Consultation gynecologique': 'gyneco',
+    'Consultation prenatale': 'cpn',
+    'Suivi de grossesse': 'suivi',
+    'Planification familiale': 'pf',
+    'Procreation medicalement assistee': 'gyneco',
+    'Urgence obstetricale': 'accouchement',
+    'Post-partum': 'postpartum',
+  };
 
   // P2-I : registre statistique oncologique — tous les screenings col enregistrés
   // (source : consultations gynéco dont specialtyData.screeningCol est renseigné)
@@ -1006,7 +1085,9 @@ export default function GynecoPage() {
                   </TabsContent>
 
                   <TabsContent value="consultation" className="mt-0 space-y-8">
-                    <form id="consultation-form" onSubmit={(e) => { e.preventDefault(); processCloturer(); }} className="space-y-8">
+                    <form id="consultation-form" onSubmit={(e) => { e.preventDefault(); setShowClotureDialog(true); }} className="space-y-8">
+                      {/* Refonte flux : réception formalisée des transmissions des intervenants */}
+                      {selectedPatient && <ResultsInboxCard patient={selectedPatient} />}
                       {/* Dictée médicale : remplissage vocal du formulaire */}
                       <div className="rounded-2xl border-2 border-dashed border-rose-200 bg-rose-50/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="flex items-start">
@@ -1059,6 +1140,19 @@ export default function GynecoPage() {
                             </button>
                           ))}
                         </div>
+                        {/* Refonte flux : guide du type sélectionné — à quoi ça sert,
+                            quand le choisir, et rappel que seuls ces champs sont requis */}
+                        {(() => {
+                          const sel = consultTypes.find(t => t.id === consultType);
+                          if (!sel) return null;
+                          return (
+                            <div className="mt-3 p-3 rounded-lg bg-rose-50 border border-rose-200">
+                              <p className="text-xs font-bold text-rose-900">{sel.desc}</p>
+                              <p className="text-xs text-rose-700 mt-1"><span className="font-semibold">Quand le choisir :</span> {sel.when}</p>
+                              <p className="text-[11px] text-rose-500 mt-1">Seuls les champs de ce type d'évaluation sont demandés — vous n'avez pas à remplir les autres sections.</p>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -1659,34 +1753,21 @@ export default function GynecoPage() {
                             {formError}
                           </div>
                         )}
-                        <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                          <div className="flex items-center space-x-3 w-full md:w-auto">
-                            <label htmlFor="f-gynecopage-995" className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Sortie :</label>
-                            <select id="f-gynecopage-995"
-                              className="w-full md:w-64 h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-500 disabled:bg-slate-100 disabled:text-slate-400"
-                              value={transferTarget}
-                              onChange={(e) => setTransferTarget(e.target.value)}
-                              disabled={hospitalize}
-                            >
-                              {availableServices.map(s => (
-                                <option key={s.id} value={s.id}>{s.label}</option>
-                              ))}
-                            </select>
-                          </div>
-                          <Button type="button" onClick={() => processCloturer()} size="lg" className="w-full md:w-auto bg-rose-600 hover:bg-rose-700 shadow-md ring-0">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {/* Refonte flux : hospitaliser ≠ clôturer */}
+                          <Button type="button" onClick={() => processHospitaliser()} size="lg" className="w-full bg-indigo-600 hover:bg-indigo-700 shadow-md">
+                            <Hospital className="w-4 h-4 mr-2" />
+                            🏥 Hospitaliser & poursuivre les soins
+                          </Button>
+                          <Button type="button" onClick={() => setShowClotureDialog(true)} size="lg" className="w-full bg-rose-600 hover:bg-rose-700 shadow-md">
                             <Send className="w-4 h-4 mr-2" />
-                            {hospitalize ? 'Hospitaliser & Clôturer' : transferTarget ? 'Transférer & Clôturer' : 'Enregistrer & Clôturer'}
+                            Clôturer le dossier
                           </Button>
                         </div>
-                        <label className={`flex items-center space-x-3 text-sm font-medium p-3 rounded-lg border cursor-pointer transition-colors ${hospitalize ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                          <input
-                            type="checkbox"
-                            checked={hospitalize}
-                            onChange={e => { setHospitalize(e.target.checked); if (e.target.checked) setTransferTarget(''); }}
-                            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
-                          />
-                          <span>Hospitaliser la patiente après cette consultation (maternité / salle d'hospitalisation)</span>
-                        </label>
+                        <p className="text-[11px] text-slate-400">
+                          Hospitaliser : admission immédiate en maternité sans diagnostic final requis — les soins et examens continuent.
+                          Clôturer : aboutissement du dossier (guérison, transfert ou décès) — le diagnostic est requis pour la guérison.
+                        </p>
                       </div>
                     </div>
                   </TabsContent>
@@ -1779,6 +1860,46 @@ export default function GynecoPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Refonte flux : dialog des issues de clôture — guérison, transfert, décès */}
+      <Dialog open={showClotureDialog} onOpenChange={(open) => { if (!open) setShowClotureDialog(false); }}>
+        <DialogHeader>
+          <DialogTitle>Clôturer le dossier — {selectedPatient?.name || ''}</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-3">
+          <p className="text-sm text-slate-600">La clôture est un <strong>aboutissement</strong> : la prise en charge est terminée (guérison), la patiente est transférée, ou décédée.</p>
+          <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 transition-colors"
+            onClick={() => { setShowClotureDialog(false); processCloturer('gueri'); }}>
+            <p className="font-bold text-emerald-900">✅ Guérison — traitement abouti</p>
+            <p className="text-xs text-emerald-700 mt-1">Le diagnostic retenu est requis ({selectedPatient?.status === 'hospitalized' ? 'clôture aussi l\'hospitalisation en cours' : 'dossier marqué traité'}).</p>
+          </button>
+          <div>
+            <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-amber-200 bg-amber-50 hover:bg-amber-100 transition-colors"
+              onClick={() => { setShowClotureDialog(false); processCloturer('transfert'); }}>
+              <p className="font-bold text-amber-900">🔀 Transférer vers un autre service</p>
+              <p className="text-xs text-amber-700 mt-1">Diagnostic facultatif — retour à la caisse pour la consultation du service cible{selectedPatient?.status === 'hospitalized' ? ' + sortie d\'hospitalisation' : ''}.</p>
+            </button>
+            <select
+              value={transferTarget}
+              onChange={(e) => setTransferTarget(e.target.value)}
+              className="mt-2 w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm"
+              aria-label="Service cible du transfert"
+            >
+              {availableServices.map(s => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </select>
+          </div>
+          <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 transition-colors"
+            onClick={() => { setShowClotureDialog(false); processDeces(); }}>
+            <p className="font-bold text-slate-800">🕯️ Décès de la patiente</p>
+            <p className="text-xs text-slate-500 mt-1">Statut décédé, certificat au dossier, ordres en attente annulés, lit libéré.</p>
+          </button>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setShowClotureDialog(false)}>Annuler</Button>
+        </DialogFooter>
+      </Dialog>
 
       <PrescriptionBuilder
         type={orderType}

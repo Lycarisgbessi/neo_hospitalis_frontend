@@ -8,13 +8,15 @@ import { Textarea } from '../components/ui/Textarea';
 import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
+import { ResultsInboxCard } from '../components/ResultsInboxCard';
+import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
 import { buildVaccinationCalendar, countLateDoses, nextVaccinesSummary } from '../lib/vaccination';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
-import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, AlertCircle, History, ShieldAlert, Baby, Scale, Brain, Mic, X, CheckCircle2, CalendarCheck } from 'lucide-react';
+import { Clock, User, ClipboardList, Send, FileText, Pill, TestTube, Crosshair, Syringe, Activity, HeartPulse, Search, Stethoscope, AlertCircle, History, ShieldAlert, Baby, Scale, Brain, Mic, X, CheckCircle2, CalendarCheck, Hospital } from 'lucide-react';
 
 /** Champs communs à toutes les consultations pédiatriques. */
 const PED_COMMON: Record<string, string> = {
@@ -90,7 +92,7 @@ const PED_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function PediatriePage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient , startConsultation } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -185,6 +187,8 @@ export default function PediatriePage() {
   const [transferTarget, setTransferTarget] = useState('');
   // Hospitalisation après clôture (prioritaire sur le transfert)
   const [hospitalize, setHospitalize] = useState(false);
+  // Refonte flux : dialog des issues de clôture (guérison / transfert / décès)
+  const [showClotureDialog, setShowClotureDialog] = useState(false);
 
   // Dictée médicical
   const [showDictation, setShowDictation] = useState(false);
@@ -315,6 +319,8 @@ export default function PediatriePage() {
     setSelectedPatientId(id);
     // Fix #6 : marquer le patient comme en cours de consultation par ce médecin
     if (startConsultation) startConsultation(id);
+    // Refonte flux : épisode de soins ouvert/réutilisé dès la sélection
+    openCareEpisode(id);
     setIsNewConsultationEnabled(false);
     const p = patients.find(patient => patient.id === id);
     if (p?.status === 'treated') {
@@ -333,12 +339,55 @@ export default function PediatriePage() {
     setActiveTab('consultation');
   };
 
-  const processCloturer = () => {
+  // Refonte flux : hospitalisation DÉCOUPLÉE de la clôture — diagnostic
+  // facultatif, les soins continuent.
+  const processHospitaliser = () => {
+    if (!selectedPatientId || !currentUser) return;
+    setFormError('');
+
+    let specialtyData: Record<string, unknown> = {};
+    if (consultType === 'generale') specialtyData = examPhysical;
+    else if (consultType === 'croissance') specialtyData = croissance;
+    else if (consultType === 'vaccination') specialtyData = vaccination;
+    else if (consultType === 'neonat') specialtyData = neonat;
+
+    const newConsultation: Consultation = {
+      id: generateId('CONS-PED'),
+      patientId: selectedPatientId,
+      date: new Date().toISOString(),
+      doctorId: currentUser.id,
+      vitals,
+      chiefComplaint,
+      historyCards,
+      generalSigns: examPhysical.etatGeneral,
+      functionalSigns: '',
+      physicalExam: { inspection: examPhysical.cutane, palpation: examPhysical.abdo, percussion: '', auscultation: examPhysical.pleuropulmonaire },
+      anamnese: '',
+      differentialDiagnosis,
+      finalDiagnosis: finalDiagnosis || 'En cours d\'investigation',
+      status: 'completed',
+      specialtyType: consultType,
+      specialtyData
+    };
+    addConsultation(newConsultation);
+    attachConsultationToEpisode(selectedPatientId, newConsultation.id);
+    hospitalizePatient(selectedPatientId);
+    updatePatient(selectedPatientId, {
+      history: [...(selectedPatient?.history || []), newConsultation.id]
+    });
+    resetForms();
+    setIsNewConsultationEnabled(false);
+    setActiveTab('history');
+  };
+
+  // Refonte flux : clôture = ABOUTISSEMENT (guérison ou transfert ; décès via
+  // declareDeath). Diagnostic requis uniquement pour la guérison.
+  const processCloturer = (outcome: 'gueri' | 'transfert') => {
     if (!selectedPatientId || !currentUser) return;
 
     // Audit Y3 : validation inline (plus d'alert() bloquant, cohérent avec DoctorPage)
-    if (!finalDiagnosis.trim()) {
-      setFormError("Veuillez renseigner le diagnostic retenu avant de clôturer.");
+    if (outcome === 'gueri' && !finalDiagnosis.trim()) {
+      setFormError("Le diagnostic retenu est requis pour clôturer en guérison. Sinon, hospitalisez l'enfant pour poursuivre les soins.");
       return;
     }
     setFormError('');
@@ -362,26 +411,42 @@ export default function PediatriePage() {
       physicalExam: { inspection: examPhysical.cutane, palpation: examPhysical.abdo, percussion: '', auscultation: examPhysical.pleuropulmonaire },
       anamnese: '',
       differentialDiagnosis,
-      finalDiagnosis,
+      finalDiagnosis: finalDiagnosis || 'Transfert en cours de prise en charge',
       status: 'completed',
       specialtyType: consultType,
       specialtyData
     };
 
     addConsultation(newConsultation);
-    
+    attachConsultationToEpisode(selectedPatientId, newConsultation.id);
+    const wasHospitalized = selectedPatient?.status === 'hospitalized';
+    if (wasHospitalized) {
+      dischargePatient(selectedPatientId, undefined, { issue: outcome, diagnosis: finalDiagnosis });
+    } else {
+      closeCareEpisode(
+        episodes.find(e => e.patientId === selectedPatientId && e.status === 'active')?.id ?? '',
+        outcome
+      );
+    }
+
     updatePatient(selectedPatientId, {
-      // Hospitalisation prioritaire ; sinon transfert → retour à la caisse
-      // (waiting_payment) pour refacturation ; sinon sortie (treated).
-      status: hospitalize ? 'hospitalized' : transferTarget ? 'waiting_payment' : 'treated',
-      // Fix : horodater l'admission — dischargePatient et le badge "depuis X j" s'appuient sur ce champ
-      ...(hospitalize ? { hospitalizedAt: new Date().toISOString() } : {}),
-      ...(transferTarget && !hospitalize ? { targetService: transferTarget, consultationFeePaid: false } : {}),
+      status: outcome === 'transfert' ? 'waiting_payment' : 'treated',
+      ...(outcome === 'transfert' ? { targetService: transferTarget, consultationFeePaid: false } : {}),
       history: [...(selectedPatient?.history || []), newConsultation.id]
     });
 
     setHospitalize(false);
-    
+
+    resetForms();
+    setIsNewConsultationEnabled(false);
+    setActiveTab('history');
+  };
+
+  // Refonte flux : issue décès depuis le dialog de clôture.
+  const processDeces = () => {
+    if (!selectedPatientId) return;
+    const note = window.prompt('Cause / note du décès (optionnel) :', '') ?? '';
+    declareDeath(selectedPatientId, 'autre', note);
     resetForms();
     setIsNewConsultationEnabled(false);
     setActiveTab('history');
@@ -663,7 +728,9 @@ export default function PediatriePage() {
 
                   {/* CONSULTATION TAB */}
                   <TabsContent value="consultation" className="mt-0 space-y-8">
-                    <form id="consultation-form" onSubmit={(e) => { e.preventDefault(); processCloturer(); }} className="space-y-8">
+                    <form id="consultation-form" onSubmit={(e) => { e.preventDefault(); setShowClotureDialog(true); }} className="space-y-8">
+                      {/* Refonte flux : réception formalisée des transmissions des intervenants */}
+                      {selectedPatient && <ResultsInboxCard patient={selectedPatient} />}
                       {/* Dictée médicale : remplissage vocal du formulaire */}
                       <div className="rounded-2xl border-2 border-dashed border-sky-200 bg-sky-50/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="flex items-start">
@@ -1142,34 +1209,21 @@ export default function PediatriePage() {
                             {formError}
                           </div>
                         )}
-                        <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                          <div className="flex items-center space-x-3 w-full md:w-auto">
-                            <label htmlFor="f-pediatriepage-1060" className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Sortie :</label>
-                            <select id="f-pediatriepage-1060"
-                              className="w-full md:w-64 h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-400"
-                              value={transferTarget}
-                              onChange={(e) => setTransferTarget(e.target.value)}
-                              disabled={hospitalize}
-                            >
-                              {availableServices.map(s => (
-                                <option key={s.id} value={s.id}>{s.label}</option>
-                              ))}
-                            </select>
-                          </div>
-                          <Button type="button" onClick={() => processCloturer()} size="lg" className="w-full md:w-auto bg-sky-600 hover:bg-sky-700 shadow-md ring-0">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {/* Refonte flux : hospitaliser ≠ clôturer */}
+                          <Button type="button" onClick={() => processHospitaliser()} size="lg" className="w-full bg-indigo-600 hover:bg-indigo-700 shadow-md">
+                            <Hospital className="w-4 h-4 mr-2" />
+                            🏥 Hospitaliser & poursuivre les soins
+                          </Button>
+                          <Button type="button" onClick={() => setShowClotureDialog(true)} size="lg" className="w-full bg-sky-600 hover:bg-sky-700 shadow-md">
                             <Send className="w-4 h-4 mr-2" />
-                            {hospitalize ? 'Hospitaliser & Clôturer' : transferTarget ? 'Transférer & Clôturer' : 'Enregistrer & Clôturer'}
+                            Clôturer le dossier
                           </Button>
                         </div>
-                        <label className={`flex items-center space-x-3 text-sm font-medium p-3 rounded-lg border cursor-pointer transition-colors ${hospitalize ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                          <input
-                            type="checkbox"
-                            checked={hospitalize}
-                            onChange={e => { setHospitalize(e.target.checked); if (e.target.checked) setTransferTarget(''); }}
-                            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
-                          />
-                          <span>Hospitaliser l'enfant après cette consultation (pédiatrie / néonatologie)</span>
-                        </label>
+                        <p className="text-[11px] text-slate-400">
+                          Hospitaliser : admission immédiate en pédiatrie/néonatologie sans diagnostic final requis — les soins continuent.
+                          Clôturer : aboutissement du dossier (guérison, transfert ou décès) — le diagnostic est requis pour la guérison.
+                        </p>
                       </div>
                     </div>
                   </TabsContent>
@@ -1185,6 +1239,46 @@ export default function PediatriePage() {
           </div>
         )}
       </div>
+
+      {/* Refonte flux : dialog des issues de clôture — guérison, transfert, décès */}
+      <Dialog open={showClotureDialog} onOpenChange={(open) => { if (!open) setShowClotureDialog(false); }}>
+        <DialogHeader>
+          <DialogTitle>Clôturer le dossier — {selectedPatient?.name || ''}</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-3">
+          <p className="text-sm text-slate-600">La clôture est un <strong>aboutissement</strong> : la prise en charge est terminée (guérison), l'enfant est transféré, ou décédé.</p>
+          <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 transition-colors"
+            onClick={() => { setShowClotureDialog(false); processCloturer('gueri'); }}>
+            <p className="font-bold text-emerald-900">✅ Guérison — traitement abouti</p>
+            <p className="text-xs text-emerald-700 mt-1">Le diagnostic retenu est requis ({selectedPatient?.status === 'hospitalized' ? 'clôture aussi l’hospitalisation en cours' : 'dossier marqué traité'}).</p>
+          </button>
+          <div>
+            <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-amber-200 bg-amber-50 hover:bg-amber-100 transition-colors"
+              onClick={() => { setShowClotureDialog(false); processCloturer('transfert'); }}>
+              <p className="font-bold text-amber-900">🔀 Transférer vers un autre service</p>
+              <p className="text-xs text-amber-700 mt-1">Diagnostic facultatif — retour à la caisse pour la consultation du service cible{selectedPatient?.status === 'hospitalized' ? ' + sortie d' + String.fromCharCode(39) + 'hospitalisation' : ''}.</p>
+            </button>
+            <select
+              value={transferTarget}
+              onChange={(e) => setTransferTarget(e.target.value)}
+              className="mt-2 w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm"
+              aria-label="Service cible du transfert"
+            >
+              {availableServices.map(s => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </select>
+          </div>
+          <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 transition-colors"
+            onClick={() => { setShowClotureDialog(false); processDeces(); }}>
+            <p className="font-bold text-slate-800">🕯️ Décès de l'enfant</p>
+            <p className="text-xs text-slate-500 mt-1">Statut décédé, ordres en attente annulés, lit libéré, traçabilité complète.</p>
+          </button>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setShowClotureDialog(false)}>Annuler</Button>
+        </DialogFooter>
+      </Dialog>
 
       <PrescriptionBuilder
         type={orderType}

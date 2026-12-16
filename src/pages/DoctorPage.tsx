@@ -8,12 +8,14 @@ import { Textarea } from '../components/ui/Textarea';
 import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
+import { ResultsInboxCard } from '../components/ResultsInboxCard';
+import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
 import { ConsultationSpecialtyDetails } from '../components/ConsultationSpecialtyDetails';
 import { PatientRecordPDF } from '../components/PatientRecordPDF';
-import { Stethoscope, ClipboardList, Send, FileText, Activity, Clock, User, HeartPulse, Pill, TestTube, Crosshair, Syringe, AlertCircle, History, Search, Mic, X, CheckCircle2, Paperclip } from 'lucide-react';
+import { Stethoscope, ClipboardList, Send, FileText, Activity, Clock, User, HeartPulse, Pill, TestTube, Crosshair, Syringe, AlertCircle, History, Search, Mic, X, CheckCircle2, Paperclip, Hospital } from 'lucide-react';
 
 /** Schéma de structuration de la dictée médicale (médecine générale). */
 const DICTATION_SCHEMA: Record<string, string> = {
@@ -45,7 +47,7 @@ const DICTATION_SCHEMA: Record<string, string> = {
 };
 
 export default function DoctorPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient , startConsultation } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, declareDeath, episodes } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
@@ -134,8 +136,11 @@ export default function DoctorPage() {
   // Modals & Transfer state
   const [orderType, setOrderType] = useState<'pharmacy' | 'lab' | 'imagerie' | 'nursing' | null>(null);
   const [transferTarget, setTransferTarget] = useState('');
-  // Hospitalisation après clôture (prioritaire sur le transfert)
+  // Refonte flux : intent d'hospitalisation (dicté ou suggéré) — l'action
+  // reste un clic explicite sur « Hospitaliser & poursuivre »
   const [hospitalize, setHospitalize] = useState(false);
+  // Refonte flux : dialog des issues de clôture (guéri / transfert / décès)
+  const [showClotureDialog, setShowClotureDialog] = useState(false);
 
   // Dictée médicical
   const [showDictation, setShowDictation] = useState(false);
@@ -250,6 +255,9 @@ export default function DoctorPage() {
     setSelectedPatientId(id);
     // Fix #6 : marquer le patient comme en cours de consultation par ce médecin
     if (startConsultation) startConsultation(id);
+    // Refonte flux : un épisode de soins actif est ouvert/réutilisé dès la
+    // sélection — les consultations de la prise en charge s'y rattachent.
+    openCareEpisode(id);
     setIsNewConsultationEnabled(false);
     const p = patients.find(patient => patient.id === id);
     if (p?.status === 'treated') {
@@ -265,11 +273,51 @@ export default function DoctorPage() {
     setActiveTab('consultation');
   };
 
-  const processCloturer = () => {
+  // Refonte flux : hospitalisation DÉCOUPLÉE de la clôture — le dossier est
+  // enregistré (diagnostic facultatif : découverte ultérieure possible) et les
+  // soins continuent. La clôture reste un aboutissement séparé.
+  const processHospitaliser = () => {
     if (!selectedPatientId || !currentUser) return;
-    
-    if (!finalDiagnosis) {
-      setFormError("Veuillez renseigner le diagnostic retenu avant de clôturer.");
+    setFormError('');
+
+    const newConsultation: Consultation = {
+      id: generateId('CONS'),
+      patientId: selectedPatientId,
+      date: new Date().toISOString(),
+      doctorId: currentUser.id,
+      vitals,
+      chiefComplaint,
+      historyCards,
+      generalSigns,
+      functionalSigns,
+      physicalExam,
+      anamnese,
+      differentialDiagnosis,
+      finalDiagnosis: finalDiagnosis || 'En cours d\'investigation',
+      status: 'completed'
+    };
+    addConsultation(newConsultation);
+    attachConsultationToEpisode(selectedPatientId, newConsultation.id);
+    hospitalizePatient(selectedPatientId);
+
+    updatePatient(selectedPatientId, {
+      history: [...(selectedPatient?.history || []), newConsultation.id]
+    });
+
+    resetClinicalForm();
+    setIsNewConsultationEnabled(false);
+    setActiveTab('history');
+  };
+
+  // Refonte flux : clôture = ABOUTISSEMENT uniquement (guérison ou transfert ;
+  // le décès passe par declareDeath). Le diagnostic est exigé pour la guérison
+  // — pas pour un transfert. Si le patient est hospitalisé, la sortie passe par
+  // dischargePatient (lit libéré + résumé de séjour + épisode fermé).
+  const processCloturer = (outcome: 'gueri' | 'transfert') => {
+    if (!selectedPatientId || !currentUser) return;
+
+    if (outcome === 'gueri' && !finalDiagnosis) {
+      setFormError("Le diagnostic retenu est requis pour clôturer le dossier en guérison. Sinon, hospitalisez le patient pour poursuivre les soins.");
       return;
     }
     setFormError('');
@@ -287,20 +335,29 @@ export default function DoctorPage() {
       physicalExam,
       anamnese,
       differentialDiagnosis,
-      finalDiagnosis,
+      finalDiagnosis: finalDiagnosis || 'Transfert en cours de prise en charge',
       status: 'completed'
     };
 
     addConsultation(newConsultation);
+    attachConsultationToEpisode(selectedPatientId, newConsultation.id);
+    const wasHospitalized = selectedPatient?.status === 'hospitalized';
+    if (wasHospitalized) {
+      // Sortie d'hospitalisation tracée (lit + résumé + épisode fermé)
+      dischargePatient(selectedPatientId, undefined, { issue: outcome, diagnosis: finalDiagnosis });
+    } else {
+      closeCareEpisode(
+        episodes.find(e => e.patientId === selectedPatientId && e.status === 'active')?.id ?? '',
+        outcome
+      );
+    }
 
     updatePatient(selectedPatientId, {
-      // Hospitalisation prioritaire ; sinon transfert → retour à la caisse
-      // (waiting_payment) pour refacturation de la consultation spécialisée —
-      // fin du trou de facturation des transferts ; sinon sortie (treated).
-      status: hospitalize ? 'hospitalized' : transferTarget ? 'waiting_payment' : 'treated',
-      // Fix : horodater l'admission — dischargePatient et le badge "depuis X j" s'appuient sur ce champ
-      ...(hospitalize ? { hospitalizedAt: new Date().toISOString() } : {}),
-      ...(transferTarget && !hospitalize ? { targetService: transferTarget, consultationFeePaid: false } : {}),
+      // Transfert → retour à la caisse (waiting_payment) pour refacturation de
+      // la consultation spécialisée ; guérison → sortie (treated).
+      status: outcome === 'transfert' ? 'waiting_payment' : 'treated',
+      ...(outcome === 'transfert' && !wasHospitalized ? { targetService: transferTarget, consultationFeePaid: false } : {}),
+      ...(outcome === 'transfert' && wasHospitalized ? { targetService: transferTarget, consultationFeePaid: false } : {}),
       history: [...(selectedPatient?.history || []), newConsultation.id]
     });
 
@@ -310,9 +367,20 @@ export default function DoctorPage() {
     setActiveTab('history');
   };
 
+  // Refonte flux : issue décès depuis le dialog de clôture — délègue au flux
+  // declareDeath (statut, certificat au dossier, ordres pending annulés).
+  const processDeces = () => {
+    if (!selectedPatientId) return;
+    const note = window.prompt('Cause / note du décès (optionnel) :', '') ?? '';
+    declareDeath(selectedPatientId, 'autre', note);
+    resetClinicalForm();
+    setIsNewConsultationEnabled(false);
+    setActiveTab('history');
+  };
+
   const handleConsultation = (e: React.FormEvent) => {
     e.preventDefault();
-    processCloturer();
+    processCloturer('gueri');
   };
 
   const submitOrder = (details: string, fee: number) => {
@@ -603,6 +671,9 @@ export default function DoctorPage() {
 
                   <TabsContent value="consultation" className="mt-0">
                     <form id="consultation-form" onSubmit={handleConsultation} className="space-y-8">
+                      {/* Refonte flux : réception formalisée des transmissions des intervenants */}
+                      {selectedPatient && <ResultsInboxCard patient={selectedPatient} />}
+
                       {/* Dictée médicale : remplissage vocal du formulaire */}
                       <div className="rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="flex items-start">
@@ -909,34 +980,23 @@ export default function DoctorPage() {
                       )}
 
                       <div className="pt-6 mt-6 border-t border-slate-100 space-y-4">
-                        <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                          <div className="flex items-center space-x-3 w-full md:w-auto">
-                            <label htmlFor="f-doctorpage-805" className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orientation / Transfert :</label>
-                            <select id="f-doctorpage-805"
-                              className="w-full md:w-64 h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
-                              value={transferTarget}
-                              onChange={(e) => setTransferTarget(e.target.value)}
-                              disabled={hospitalize}
-                            >
-                              {availableServices.map(s => (
-                                <option key={s.id} value={s.id}>{s.label}</option>
-                              ))}
-                            </select>
-                          </div>
-                          <Button type="button" onClick={() => processCloturer()} size="lg" className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-700 shadow-md">
+                        {/* Refonte flux : hospitaliser ≠ clôturer. Hospitaliser = poursuivre
+                            les soins (diagnostic facultatif) ; clôturer = aboutissement. */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <Button type="button" onClick={() => processHospitaliser()} size="lg" className="w-full bg-indigo-600 hover:bg-indigo-700 shadow-md">
+                            <Hospital className="w-4 h-4 mr-2" />
+                            🏥 Hospitaliser & poursuivre les soins
+                          </Button>
+                          <Button type="button" onClick={() => setShowClotureDialog(true)} size="lg" className="w-full bg-emerald-600 hover:bg-emerald-700 shadow-md">
                             <Send className="w-4 h-4 mr-2" />
-                            {hospitalize ? 'Hospitaliser & Clôturer' : transferTarget ? 'Transférer & Clôturer' : 'Clôturer la Consultation'}
+                            Clôturer le dossier
                           </Button>
                         </div>
-                        <label className={`flex items-center space-x-3 text-sm font-medium p-3 rounded-lg border cursor-pointer transition-colors ${hospitalize ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-                          <input
-                            type="checkbox"
-                            checked={hospitalize}
-                            onChange={e => { setHospitalize(e.target.checked); if (e.target.checked) setTransferTarget(''); }}
-                            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
-                          />
-                          <span>Hospitaliser le patient après cette consultation (admission dans le service, dossier maintenu actif)</span>
-                        </label>
+                        <p className="text-[11px] text-slate-400">
+                          Hospitaliser : admission immédiate sans diagnostic final requis — les soins, ordonnances et examens continuent, le diagnostic sera consigné plus tard.
+                          Clôturer : aboutissement du dossier (guérison, transfert ou décès) — le diagnostic est requis pour la guérison.
+                          {hospitalize && <span className="block mt-1 font-semibold text-indigo-600">ℹ️ Hospitalisation détectée dans la dictée — cliquez sur « Hospitaliser & poursuivre » pour l'appliquer.</span>}
+                        </p>
                       </div>
                     </div>
                   </TabsContent>
@@ -952,6 +1012,46 @@ export default function DoctorPage() {
           </div>
         )}
       </div>
+
+      {/* Refonte flux : dialog des issues de clôture — guérison, transfert, décès */}
+      <Dialog open={showClotureDialog} onOpenChange={(open) => { if (!open) setShowClotureDialog(false); }}>
+        <DialogHeader>
+          <DialogTitle>Clôturer le dossier — {selectedPatient?.name || ''}</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-3">
+          <p className="text-sm text-slate-600">La clôture est un <strong>aboutissement</strong> : le traitement a abouti (guérison), le patient est transféré vers un autre service, ou le patient est décédé.</p>
+          <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 transition-colors"
+            onClick={() => { setShowClotureDialog(false); processCloturer('gueri'); }}>
+            <p className="font-bold text-emerald-900">✅ Guérison — traitement abouti</p>
+            <p className="text-xs text-emerald-700 mt-1">Le diagnostic retenu est requis ({selectedPatient?.status === 'hospitalized' ? 'clôture aussi l\'hospitalisation en cours' : 'dossier marqué traité'}).</p>
+          </button>
+          <div>
+            <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-amber-200 bg-amber-50 hover:bg-amber-100 transition-colors"
+              onClick={() => { setShowClotureDialog(false); processCloturer('transfert'); }}>
+              <p className="font-bold text-amber-900">🔀 Transférer vers un autre service</p>
+              <p className="text-xs text-amber-700 mt-1">Diagnostic facultatif — retour à la caisse pour la consultation du service cible{selectedPatient?.status === 'hospitalized' ? ' + sortie d\'hospitalisation' : ''}.</p>
+            </button>
+            <select
+              value={transferTarget}
+              onChange={(e) => setTransferTarget(e.target.value)}
+              className="mt-2 w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm"
+              aria-label="Service cible du transfert"
+            >
+              {availableServices.map(s => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </select>
+          </div>
+          <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 transition-colors"
+            onClick={() => { setShowClotureDialog(false); processDeces(); }}>
+            <p className="font-bold text-slate-800">🕯️ Décès du patient</p>
+            <p className="text-xs text-slate-500 mt-1">Statut décédé, ordres en attente annulés, lit libéré, traçabilité complète.</p>
+          </button>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setShowClotureDialog(false)}>Annuler</Button>
+        </DialogFooter>
+      </Dialog>
 
       {/* Fullscreen Prescription Builder rendering over everything when active */}
       <PrescriptionBuilder

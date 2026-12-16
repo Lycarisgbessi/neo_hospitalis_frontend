@@ -129,7 +129,7 @@ export const ALLERGY_CROSS_REACTIONS: Record<string, string[]> = {
 
 /** Audit HIS : retrouve un médicament du catalogue par correspondance tolérante (casse, partielle). */
 /** Normalisation « médicamenteuse » : milligrammes → mg, microgrammes → µg, espaces réduits. */
-const normalizeDrugName = (v: string): string =>
+export const normalizeDrugName = (v: string): string =>
   v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/milligrammes?/g, 'mg').replace(/microgrammes?/g, 'µg').replace(/\s+/g, ' ').trim();
 
 export const findCatalogDrug = (name: string): { price: number; unit: string; catalogName: string } | null => {
@@ -433,6 +433,24 @@ export interface MedicalRecord {
   details: Record<string, unknown> & { results?: LabResultRow[]; notes?: string };
 }
 
+/**
+ * Épisode de soins : regroupe les consultations d'une même prise en charge.
+ * Un épisode s'ouvre à la 1re consultation (ou ré-consultation) et se ferme à
+ * l'aboutissement (guérison, décès, transfert). Le suivi long terme d'une
+ * pathologie = plusieurs consultations dans le MÊME épisode ; le retour du
+ * patient plus tard pour une autre pathologie = un NOUVEL épisode.
+ */
+export interface CareEpisode {
+  id: string;
+  patientId: string;
+  openedAt: string;
+  closedAt?: string;
+  status: 'active' | 'closed';
+  outcome?: 'gueri' | 'deces' | 'transfert' | 'encours';
+  consultationIds: string[];
+  note?: string;
+}
+
 export interface Patient {
   id: string;
   name: string;
@@ -492,6 +510,8 @@ export interface Patient {
   admissionType?: 'consultation' | 'exam_direct';
   /** Médecin/prescripteur externe à l'origine des examens (accès direct). */
   externalPrescriber?: string;
+  /** Refonte flux : dernière date à laquelle le médecin a consulté les résultats du dossier (badge « nouveaux résultats »). */
+  resultsSeenAt?: string;
   assignedDoctorId?: string;
   history: string[]; // consultation IDs
   gynecoTriage?: {
@@ -568,12 +588,18 @@ export const RECORD_TYPE_LABELS: Record<string, string> = {
   imagerie_result: 'Compte-Rendu d\'Imagerie',
   soin_infirmier: 'Soin Infirmier',
   dispensation: 'Dispensation Pharmacie',
+  constantes: 'Constantes (surveillance)',
   cpn1: 'CPN 1',
   suivi: 'Suivi de Grossesse',
   vaccination: 'Vaccination',
   croissance: 'Suivi de Croissance',
   accouchement: 'Accouchement',
   hospitalisation: 'Hospitalisation',
+  deces: 'Décès',
+  operation: 'Intervention au bloc',
+  protocole_urgence: 'Protocole d\'urgence',
+  episode_grossesse: 'Épisode de grossesse',
+  partogramme: 'Partogramme',
   annulation: 'Annulation',
   renouvellement: 'Renouvellement d\'ordonnance',
   fusion: 'Fusion de dossier',
@@ -651,7 +677,19 @@ interface AppState {
   /** Fix #19 : changement de mot de passe par l'utilisateur connecté. */
   changePassword: (userId: string, oldPwd: string, newPwd: string) => boolean;
   /** Fix C1 : sortie d'hospitalisation — status treated + entrée de séjour au dossier. */
-  dischargePatient: (id: string, note?: string) => void;
+  dischargePatient: (id: string, note?: string, opts?: { issue?: 'gueri' | 'transfert'; diagnosis?: string }) => void;
+  /** Refonte flux : hospitalise SANS clôturer — la consultation continue, diagnostic à venir. */
+  hospitalizePatient: (patientId: string) => void;
+  /** Refonte flux : enregistre une entrée au dossier médical + notifie result-ready (canal hospi_events). */
+  pushPatientRecord: (patientId: string, record: Omit<MedicalRecord, 'id' | 'date'>) => void;
+  /** Refonte flux : épisodes de soins — ouvre (ou réutilise) l'épisode actif du patient. */
+  openCareEpisode: (patientId: string, note?: string) => string;
+  /** Refonte flux : ferme l'épisode avec son aboutissement. */
+  closeCareEpisode: (episodeId: string, outcome: 'gueri' | 'deces' | 'transfert' | 'encours') => void;
+  /** Refonte flux : rattache une consultation finalisée à l'épisode actif du patient. */
+  attachConsultationToEpisode: (patientId: string, consultId: string) => void;
+  /** Refonte flux : épisodes de soins (chronologie du dossier). */
+  episodes: CareEpisode[];
   /** Audit GO : déclaration de décès (maternel, mort-né) — statut deceased + certificat au dossier. */
   declareDeath: (id: string, type: 'maternel' | 'mort-ne' | 'autre', note?: string) => void;
   /** Fix C2 : annule un ordre en attente (traçabilité au dossier si patient lié). */
@@ -850,6 +888,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // P1 : épisodes de grossesse (un actif par patiente)
   const [pregnancies, setPregnancies] = useLocalStorage<PregnancyEpisode[]>('hospi_pregnancies', []);
   const [pfEpisodes, setPfEpisodes] = useLocalStorage<PfEpisode[]>('hospi_pfEpisodes', []);
+  // Refonte flux : épisodes de soins (chronologie du dossier — ré-consultations, suivi long terme)
+  const [episodes, setEpisodes] = useLocalStorage<CareEpisode[]>('hospi_episodes', []);
   const [serviceBudgets, setServiceBudgets] = useLocalStorage<ServiceBudgets>('hospi_serviceBudgets', defaultServiceBudgets);
   const [pharmacyStock, setPharmacyStock] = useLocalStorage<StockItem[]>('hospi_pharmacyStock', defaultPharmacyStock);
   const [hospitalProfile, setHospitalProfile] = useLocalStorage<HospitalProfile>('hospi_hospitalProfile', defaultHospitalProfile);
@@ -949,22 +989,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.location.reload();
   };
   // Fix C1 : sortie d'hospitalisation — résumé de séjour archivé au dossier médical.
-  const dischargePatient = (id: string, note?: string) => {
+  // Refonte flux : `issue` distingue la clôture pour guérison d'un transfert,
+  // `diagnosis` consigne le diagnostic retenu au moment de la sortie.
+  const dischargePatient = (id: string, note?: string, opts?: { issue?: 'gueri' | 'transfert'; diagnosis?: string }) => {
     const patient = patients.find(p => p.id === id);
     if (!patient || patient.status !== 'hospitalized') return;
     const admitted = patient.hospitalizedAt ?? undefined;
     const duration = admitted ? Math.max(1, Math.round((Date.now() - new Date(admitted).getTime()) / 86_400_000)) : undefined;
+    const issue = opts?.issue ?? 'gueri';
     const record = {
       id: generateId('HOSP-SORTIE'),
       date: new Date().toISOString(),
       type: 'hospitalisation',
       summary: admitted
-        ? `Sortie d'hospitalisation (admission le ${new Date(admitted).toLocaleDateString('fr-FR')} — ${duration ?? '?'} jour(s))`
+        ? `Sortie d'hospitalisation — ${issue === 'transfert' ? 'transfert vers ' + (opts?.diagnosis ? 'autre service' : patient.targetService) : 'guérison'} (admission le ${new Date(admitted).toLocaleDateString('fr-FR')} — ${duration ?? '?'} jour(s))`
         : `Sortie d'hospitalisation`,
       details: {
         dateAdmission: admitted ?? 'non renseignée',
         dateSortie: new Date().toISOString(),
         dureeJours: duration ?? '—',
+        issue,
+        diagnosis: opts?.diagnosis ?? '',
         note: note ?? '',
       },
     };
@@ -980,6 +1025,81 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBeds(prev => prev.map(b => b.patientId === id
       ? { ...b, status: 'free' as const, patientId: undefined, patientName: undefined, since: undefined }
       : b));
+    // Fermer l'épisode de soins actif avec l'aboutissement correspondant
+    const ep = episodes.find(e => e.patientId === id && e.status === 'active');
+    if (ep) closeCareEpisode(ep.id, issue === 'transfert' ? 'transfert' : 'gueri');
+    pushAudit('hospitalisation', `Sortie — ${patient.name} — ${issue === 'transfert' ? 'transfert' : 'guérison'}`);
+  };
+
+  // Refonte flux : hospitalisation DÉCOUPLÉE de la clôture — le dossier est
+  // sauvegardé (diagnostic facultatif, découverte ultérieure possible) et les
+  // soins continuent. La clôture reste un aboutissement séparé.
+  const hospitalizePatient = (patientId: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (!patient || patient.status === 'deceased') return;
+    setPatients(prev => prev.map(p => p.id === patientId
+      ? { ...p, status: 'hospitalized' as const, hospitalizedAt: p.hospitalizedAt ?? new Date().toISOString() }
+      : p));
+    // Ouvrir l'épisode de soins s'il n'existe pas (continuité de la prise en charge)
+    openCareEpisode(patientId, 'Hospitalisation');
+    pushAudit('hospitalisation', `Admission — ${patient.name}`);
+  };
+
+  // Refonte flux : point d'entrée UNIQUE d'écriture au dossier médical
+  // longitudinal — ajoute le record ET notifie les médecins (canal hospi_events,
+  // événement 'result-ready') pour la traçabilité en temps réel.
+  const pushPatientRecord = (patientId: string, record: Omit<MedicalRecord, 'id' | 'date'>) => {
+    const patient = patients.find(p => p.id === patientId);
+    const full: MedicalRecord = { ...record, id: generateId('REC'), date: new Date().toISOString() };
+    setPatients(prev => prev.map(p => p.id === patientId
+      ? { ...p, medicalRecords: [...(p.medicalRecords || []), full] }
+      : p));
+    try {
+      const ch = new BroadcastChannel('hospi_events');
+      // Refonte flux : événement 'result-ready' vers les médecins — `critical`
+      // déclenche une notification urgente (valeurs critiques labo).
+      ch.postMessage({
+        kind: 'result-ready',
+        patientId,
+        patientName: patient?.name || patientId,
+        type: record.type,
+        summary: record.summary,
+        critical: (record.details as { critical?: boolean }).critical === true,
+        at: new Date().toISOString(),
+      });
+      ch.close();
+    } catch { /* canal indisponible (onglet isolé) — le record reste au dossier */ }
+  };
+
+  // Refonte flux : épisodes de soins — un épisode actif unique par patient ;
+  // réutilisé tant que la prise en charge n'est pas aboutie.
+  const openCareEpisode = (patientId: string, note?: string): string => {
+    const existing = episodes.find(e => e.patientId === patientId && e.status === 'active');
+    if (existing) return existing.id;
+    const ep: CareEpisode = {
+      id: generateId('EPI'),
+      patientId,
+      openedAt: new Date().toISOString(),
+      status: 'active',
+      outcome: 'encours',
+      consultationIds: [],
+      note,
+    };
+    setEpisodes(prev => [...prev, ep]);
+    return ep.id;
+  };
+
+  const closeCareEpisode = (episodeId: string, outcome: 'gueri' | 'deces' | 'transfert' | 'encours') => {
+    setEpisodes(prev => prev.map(e => e.id === episodeId
+      ? { ...e, status: 'closed' as const, closedAt: new Date().toISOString(), outcome }
+      : e));
+    pushAudit('épisode', `Épisode de soins clôturé — issue : ${outcome}`);
+  };
+
+  const attachConsultationToEpisode = (patientId: string, consultId: string) => {
+    setEpisodes(prev => prev.map(e => e.patientId === patientId && e.status === 'active'
+      ? { ...e, consultationIds: [...e.consultationIds, consultId] }
+      : e));
   };
 
   // Audit GO : déclaration de décès — statut 'deceased', certificat tracé au dossier,
@@ -1013,6 +1133,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBeds(prev => prev.map(b => b.patientId === id
       ? { ...b, status: 'free' as const, patientId: undefined, patientName: undefined, since: undefined }
       : b));
+    // Refonte flux : fermer l'épisode de soins actif — aboutissement décès
+    const ep = episodes.find(e => e.patientId === id && e.status === 'active');
+    if (ep) closeCareEpisode(ep.id, 'deces');
     // Audit HIS : les ordres non réglés (pending) du patient décédé sont annulés
     // (les ordres déjà payés restent traçables pour le dossier).
     setOrders(prev => prev.map(o => o.patientId === id && o.status === 'pending'
@@ -1520,7 +1643,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       SCHEMA_VERSION_KEY,
       'hospi_isSetup', 'hospi_architectureMode', 'hospi_activeModules', 'hospi_currentUser', 'hospi_users',
       'hospi_patients', 'hospi_consultations', 'hospi_orders', 'hospi_purchaseOrders',
-      'hospi_appointments', 'hospi_beds', 'hospi_audit', 'hospi_labors', 'hospi_protocols', 'hospi_pregnancies', 'hospi_pfEpisodes',
+      'hospi_appointments', 'hospi_beds', 'hospi_audit', 'hospi_labors', 'hospi_protocols', 'hospi_pregnancies', 'hospi_pfEpisodes', 'hospi_episodes',
       'hospi_maintenanceQuotes', 'hospi_payments', 'hospi_serviceBudgets', 'hospi_pharmacyStock', 'hospi_hospitalProfile',
     ];
     keysToRemove.forEach(k => window.localStorage.removeItem(k));
@@ -1534,6 +1657,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     currentUser, users, login, logout, registerUser, findUserByName, getUserById,
     deleteAccount, exportBackup, importBackup,
     dischargePatient, declareDeath, cancelOrder, renewOrder, mergePatients, refundPayment,
+    hospitalizePatient, pushPatientRecord, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes,
     addAppointment, updateAppointment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,
@@ -1565,7 +1689,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appointments,
     beds,
     auditLog,
-    labors, emergencyProtocols, pregnancies, pfEpisodes,
+    labors, emergencyProtocols, pregnancies, pfEpisodes, episodes,
     serviceBudgets, pharmacyStock, hospitalProfile,
   ]);
 

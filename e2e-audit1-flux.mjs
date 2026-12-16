@@ -56,6 +56,20 @@ const evalP = async (expr) => {
 };
 const setVal = (sel, value, evType = "input") => evalP(`(() => { const el = ${sel}; if (!el) return 0; const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : (el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype); Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('${evType}', { bubbles: true })); return 1; })()`);
 const clickBtn = (label) => evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(${JSON.stringify(label)})); if (!b) return 0; b.click(); return 1; })()`);
+// Refonte flux : la clôture passe par le dialog des issues (guérison/transfert/décès)
+const cloturerGueri = async () => {
+  await clickBtn("Clôturer le dossier"); await sleep(600);
+  await clickBtn("Guérison"); await sleep(1500);
+};
+const cloturerTransfert = async (serviceId = null) => {
+  await clickBtn("Clôturer le dossier"); await sleep(600);
+  if (serviceId) {
+    await evalP(`(() => { const s = [...document.querySelectorAll('select')].find(x => x.getAttribute('aria-label') === 'Service cible du transfert'); if (s) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(s, '${serviceId}'); s.dispatchEvent(new Event('change', { bubbles: true })); return 1; } return 0; })()`);
+    await sleep(300);
+  }
+  await clickBtn("Transférer vers"); await sleep(1500);
+};
+
 const clickAlert = async (label) => {
   void evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(${JSON.stringify(label)})); if (b) b.click(); return 1; })()`).catch(() => null);
   await sleep(700);
@@ -79,6 +93,8 @@ async function wizardSetup(adminName, adminPwd = "secret123", hospitalName = "Cl
   await clickBtn("Configurer mon"); await sleep(1200);
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Clinique'))`, hospitalName);
   await clickBtn("Continuer"); await sleep(1200);
+  // Refonte flux : étape modules obligatoire (plateau vierge au départ)
+  await clickBtn("Tout activer"); await sleep(400);
   await clickBtn("Continuer"); await sleep(1200);
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, adminName);
   await setVal(`document.querySelector('input[type=password]')`, adminPwd);
@@ -171,7 +187,7 @@ await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder
 await sleep(300);
 await evalP(`(() => { const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'general')); Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, 'general'); sel.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
 await sleep(300);
-await clickBtn("Transférer & Clôturer"); await sleep(1100);
+await cloturerTransfert("general"); await sleep(300);
 
 const m3 = await getPat("Mariama Sylla");
 const ordres3 = m3 ? await ordresOf(m3.id) : [];
@@ -257,7 +273,7 @@ step("FL9-X4-execution-visible", executes >= 2, `badges Exécuté=${executes}`);
 // ═══ FL10 : Clôture du généraliste → fin de parcours ═══
 await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Bilan complété — poursuite surveillance obstétricale");
 await sleep(250);
-await clickBtn("Clôturer la Consultation"); await sleep(1000);
+await cloturerGueri(); await sleep(300);
 const m10 = await getPat("Mariama Sylla");
 const recs10 = m10 ? await recordsOf(m10.id) : [];
 const payTotal = await evalP(`JSON.parse(localStorage.getItem('hospi_payments')).reduce((a,p)=>a+p.totalPaid,0)`);
@@ -290,8 +306,9 @@ await nav("/gyneco"); await waitText("File Gynécologie");
 // Aminata Sow (mock) : gynéco, payée, non traitée → onglets actifs directement.
 await selCard("Aminata Sow"); await sleep(700);
 await clickBtn("Diagnostics & Actes"); await sleep(500);
-await clickBtn("Enregistrer & Clôturer"); await sleep(800);
-const erreurInline = await evalP(`(() => { const t = document.body.innerText; return t.includes('diagnostic retenu avant de clôturer'); })()`);
+await clickBtn("Clôturer le dossier"); await sleep(600);
+await clickBtn("Guérison"); await sleep(800);
+const erreurInline = await evalP(`(() => { const t = document.body.innerText; return t.includes('est requis pour clôturer en guérison'); })()`);
 const statutAminata = (await getPat("Aminata Sow"))?.status;
 step("FL13-Y3-validation-inline", erreurInline && statutAminata === "consultation" && dialogs.length === 0,
   `inline=${erreurInline}, statut=${statutAminata}, alerts=${dialogs.length}`);

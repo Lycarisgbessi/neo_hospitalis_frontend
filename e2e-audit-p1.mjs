@@ -1,5 +1,5 @@
 // ═══ AUDIT P1 — Épisodes de grossesse + calendrier OMS 8 contacts ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, cloturerGueri } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT P1 (épisodes + 8 contacts)");
@@ -22,7 +22,7 @@ await b.sleep(200);
 // Clôturer la CPN1
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Grossesse évolutive — CPN 1 à 12 SA");
-await b.clickBtn("Enregistrer & Clôturer"); await b.sleep(2500);
+await cloturerGueri(b); await b.sleep(1000);
 const episode = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pregnancies')||'[]').find(e=>e.status==='active')`);
 step("P1-1", "CPN1 → épisode de grossesse auto-ouvert (status active)", Boolean(episode) && episode?.status === 'active', episode?.id ?? 'aucun');
 step("P1-2", "DPA enregistrée dans l'épisode", Boolean(episode?.dpa), episode?.dpa ?? '—');
@@ -73,7 +73,7 @@ await b.clickBtn("Accouchement"); await b.sleep(400);
 await b.evalP(`(() => { const labels=[...document.querySelectorAll('label')].find(l=>l.textContent.includes("Mode d'Accouch")); const sel=labels?.closest('div')?.querySelector('select'); if(sel){Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(sel,'Voie Basse Spontanée'); sel.dispatchEvent(new Event('change',{bubbles:true})); return 1;} return 0; })()`);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Accouchement voie basse — fille 3200g Apgar 9/10");
-await b.clickBtn("Enregistrer & Clôturer"); await b.sleep(2500);
+await cloturerGueri(b); await b.sleep(1000);
 const epClosed = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pregnancies')).find(e=>e.patientId===JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='P1-Alpha')?.id)?.issue`);
 step("P1-12", "Accouchement → épisode clôturé avec issue « accouchement »", epClosed === 'accouchement', epClosed ?? '');
 const epRecord = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.name==='P1-Alpha'); return (p?.medicalRecords||[]).some(r=>r.type==='episode_grossesse'); })()`);
@@ -94,7 +94,7 @@ await b.clickBtn("Consul. Prénatale (CPN)"); await b.sleep(400);
 await b.evalP(`(() => { const s=[...document.querySelectorAll('select')].find(x=>x.value && x.value.includes('CPN 1')); if(s){Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s,'CPN 1 (avant 12 SA)'); s.dispatchEvent(new Event('change',{bubbles:true})); return 1;} return 0; })()`);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Nouvelle grossesse — CPN 1");
-await b.clickBtn("Enregistrer & Clôturer"); await b.sleep(2500);
+await cloturerGueri(b); await b.sleep(1000);
 const ep2 = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pregnancies')||'[]').filter(e=>e.patientId===JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='P1-Alpha')?.id).length`);
 step("P1-15", "Grossesse suivante → nouvel épisode (2 épisodes pour la même patiente)", ep2 === 2, String(ep2));
 

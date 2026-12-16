@@ -2,15 +2,26 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useApp, StockItem, generateId, DRUG_CATALOG } from '../context/AppContext';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
-import { Store, Search, AlertTriangle, CheckCircle, PackagePlus, Plus } from 'lucide-react';
+import { Store, Search, AlertTriangle, CheckCircle, PackagePlus, Plus, Printer } from 'lucide-react';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { useToast } from '../components/Toast';
+import { resolveStockItems, parseOrderMeds, buildDispensationReceipt } from '../lib/automatisation';
+
+/** Résolution d'une ligne d'ordonnance contre le stock (pour l'affichage modal). */
+interface DeliveryRow {
+  name: string;
+  requestedQty: number;
+  itemId?: string;
+  available: number;
+  unit?: string;
+  status: 'ok' | 'insufficient' | 'rupture' | 'introuvable';
+}
 
 export default function PharmacyPage() {
-  const { patients, orders, completeOrder, updateStockItem, updatePatient, purchaseOrders, addPurchaseOrder, currentUser, pharmacyStock, setPharmacyStock } = useApp();
+  const { patients, orders, completeOrder, updateStockItem, updatePatient, purchaseOrders, addPurchaseOrder, currentUser, pharmacyStock, setPharmacyStock, pushPatientRecord, hospitalProfile } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -29,6 +40,10 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
   const [showPOModal, setShowPOModal] = useState(false);
   const [poItems, setPoItems] = useState('');
   const [poAmount, setPoAmount] = useState('');
+  // Refonte flux : observations du pharmacien PERSISTÉES dans le record dispensation
+  const [observations, setObservations] = useState('');
+  // Refonte flux : reçu de dispensation (imprimable) après confirmation
+  const [receipt, setReceipt] = useState<ReturnType<typeof buildDispensationReceipt> | null>(null);
 
   // Recherche fonctionnelle dans le stock persistant
   const [stockSearch, setStockSearch] = useState('');
@@ -72,44 +87,88 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
     setConsumption(prev => ({ ...prev, [itemId]: qty }));
   };
 
+  // Refonte flux : résolution AUTOMATIQUE ordonnance → stock (FEFO + alias).
+  // Le pharmacien ne voit que les médicaments prescrits, pré-remplis.
+  const deliveryRows = useMemo<DeliveryRow[]>(() => {
+    const order = orders.find(o => o.id === selectedOrder);
+    if (!order) return [];
+    return resolveStockItems(order.details, pharmacyStock).map(r => ({
+      name: r.item?.name ?? parseOrderMeds(order.details)[0]?.name ?? '?',
+      requestedQty: r.requestedQty,
+      itemId: r.item?.id,
+      available: r.item?.quantity ?? 0,
+      unit: r.item?.unit,
+      status: r.status,
+    }));
+  }, [selectedOrder, orders, pharmacyStock]);
+
+  const missingMeds = deliveryRows.filter(r => r.status === 'rupture' || r.status === 'introuvable');
+
   const openDelivery = (orderId: string) => {
     setSelectedOrder(orderId);
-    // Pré-sélection vide : le pharmacien indique ce qu'il consomme réellement.
-    setConsumption({});
+    setObservations('');
+    // Pré-remplissage automatique : quantité prescrite (plafonnée au stock réel)
+    const order = orders.find(o => o.id === orderId);
+    if (!order) return;
+    const prefill: Record<string, number> = {};
+    resolveStockItems(order.details, pharmacyStock).forEach(r => {
+      if (r.item && r.status !== 'rupture' && r.status !== 'introuvable') {
+        prefill[r.item.id] = Math.min(r.requestedQty, r.item.quantity);
+      }
+    });
+    setConsumption(prefill);
   };
 
   const handleDeliver = (orderId: string) => {
     const order = orders.find(o => o.id === orderId);
-    completeOrder(orderId);
+    if (!order) return;
+    const patient = patients.find(p => p.id === order.patientId);
 
-    // Traçabilité de la dispensation dans le dossier médical longitudinal (audit B3)
-    const patient = patients.find(p => p.id === order?.patientId);
-    if (patient && order) {
-      updatePatient(patient.id, {
-        medicalRecords: [...(patient.medicalRecords || []), {
-          id: generateId('DISP'),
-          date: new Date().toISOString(),
-          type: 'dispensation',
-          summary: 'Médicaments délivrés à la pharmacie',
-          details: {
-            medicaments: order.details,
-            delivrePar: currentUser?.name || 'Pharmacien',
-          }
-        }]
-      });
-    }
-
-    // Décrément réel et persistant du stock selon les quantités saisies.
+    // Refonte flux : décrément AUTOMATIQUE des quantités confirmées (résolues FEFO).
+    const deliveredItems: { name: string; qty: number; unit?: string }[] = [];
     pharmacyStock.forEach(item => {
       const consumed = consumption[item.id] || 0;
       if (consumed > 0) {
         updateStockItem(item.id, { quantity: Math.max(0, item.quantity - consumed) });
+        deliveredItems.push({ name: item.name, qty: consumed, unit: item.unit });
       }
     });
 
+    completeOrder(orderId);
+
+    // Traçabilité structurée (items nommés, pas le texte brut) + observations
+    if (patient && deliveredItems.length > 0) {
+      pushPatientRecord(patient.id, {
+        type: 'dispensation',
+        summary: `Ordonnance délivrée — ${deliveredItems.length} médicament(s)`,
+        details: {
+          orderId,
+          items: deliveredItems,
+          delivrePar: currentUser?.name || 'Pharmacien',
+          observations: observations,
+        },
+      });
+    }
+
+    // Refonte flux : reçu de dispensation imprimable
+    if (patient && deliveredItems.length > 0) {
+      setReceipt(buildDispensationReceipt({
+        orderId,
+        patientName: patient.name,
+        patientId: patient.id,
+        items: deliveredItems,
+        pharmacist: currentUser?.name || 'Pharmacien',
+        hospitalName: hospitalProfile?.name || 'Hospitalis',
+        observations,
+      }));
+    }
+
     setSelectedOrder(null);
     setConsumption({});
-    toast.success('Médicaments délivrés — stock de la pharmacie décrémenté.');
+    setObservations('');
+    toast.success(deliveredItems.length > 0
+      ? `${deliveredItems.length} médicament(s) délivré(s) — stock décrémenté automatiquement${missingMeds.length ? ' — ' + missingMeds.length + ' article(s) indisponible(s) non délivré(s)' : ''}.`
+      : 'Aucun médicament délivré (indisponible) — l\'ordonnance reste à compléter.');
   };
 
   const handleRestock = () => {
@@ -276,35 +335,68 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
         </div>
       </div>
 
+      {/* Refonte flux : modale de dispensation — médicaments de l'ordonnance uniquement, résolus automatiquement */}
       <Dialog open={selectedOrder !== null} onOpenChange={(open) => !open && setSelectedOrder(null)}>
         <DialogHeader>
-          <DialogTitle>Validation de Délivrance</DialogTitle>
+          <DialogTitle>Délivrance de l'ordonnance {selectedOrder}</DialogTitle>
         </DialogHeader>
         <div className="py-4 space-y-5">
+          {/* Alerte rupture : médicaments prescrits indisponibles */}
+          {missingMeds.length > 0 && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-300 space-y-1">
+              <p className="text-sm font-bold text-red-800 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4" /> Médicament(s) indisponible(s) en stock :
+              </p>
+              {missingMeds.map((m, i) => (
+                <p key={i} className="text-xs font-semibold text-red-700">
+                  🔴 {m.name} — {m.status === 'introuvable' ? 'absent du stock (à commander)' : 'rupture (0 en stock)'}
+                </p>
+              ))}
+              <p className="text-[11px] text-red-600">La délivrance partielle est possible — le reste est à servir dès réapprovisionnement.</p>
+            </div>
+          )}
           <p className="text-sm text-slate-600">
-            Veuillez confirmer les médicaments préparés pour le patient et indiquer les quantités
-            consommées sur le stock (décrémentées automatiquement et de façon persistante).
+            Résolution automatique de l'ordonnance contre le stock (FEFO — premier périmé, premier sorti).
+            Ajustez les quantités si besoin : le décrément est effectué automatiquement à la confirmation.
           </p>
           <div className="space-y-2 max-h-[300px] overflow-y-auto">
-            {pharmacyStock.map(item => (
-              <div key={item.id} className="flex items-center justify-between gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-slate-800">{item.name}</p>
-                  <p className="text-xs text-slate-500">Disponible : {item.quantity} {item.unit}</p>
+            {deliveryRows.map((row, i) => {
+              const deliverable = row.status === 'ok' || row.status === 'insufficient';
+              return (
+                <div key={i} className={`flex items-center justify-between gap-3 p-3 rounded-lg border ${row.status === 'ok' ? 'bg-emerald-50/60 border-emerald-200' : row.status === 'insufficient' ? 'bg-amber-50 border-amber-300' : 'bg-red-50 border-red-300'}`}>
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-slate-800">{row.name}</p>
+                    <p className="text-xs text-slate-500">
+                      Prescrit : {row.requestedQty} • Disponible : {row.available} {row.unit || ''}
+                      {row.status === 'insufficient' && <span className="text-amber-700 font-semibold"> — stock insuffisant (délivrance partielle)</span>}
+                      {row.status === 'rupture' && <span className="text-red-700 font-semibold"> — rupture</span>}
+                      {row.status === 'introuvable' && <span className="text-red-700 font-semibold"> — absent du stock</span>}
+                    </p>
+                  </div>
+                  {deliverable && row.itemId ? (
+                    <Input
+                      type="number"
+                      min="0"
+                      max={row.available}
+                      value={consumption[row.itemId] ?? 0}
+                      onChange={e => setConsumed(row.itemId!, e.target.value)}
+                      className="w-20 bg-white text-center"
+                      aria-label={`Quantité délivrée de ${row.name}`}
+                    />
+                  ) : (
+                    <Badge variant="destructive">Non délivrable</Badge>
+                  )}
                 </div>
-                <Input
-                  type="number"
-                  min="0"
-                  max={item.quantity}
-                  value={consumption[item.id] ?? 0}
-                  onChange={e => setConsumed(item.id, e.target.value)}
-                  className="w-20 bg-white text-center"
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
           <div>
-            <textarea className="w-full min-h-[80px] border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500" placeholder="Observations du pharmacien (substitutions, indisponibilités...) (optionnel)..."></textarea>
+            <textarea
+              className="w-full min-h-[80px] border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              placeholder="Observations du pharmacien (substitutions, indisponibilités...) — enregistrées au dossier"
+              value={observations}
+              onChange={e => setObservations(e.target.value)}
+            ></textarea>
           </div>
         </div>
         <DialogFooter>
@@ -314,6 +406,49 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
           </Button>
         </DialogFooter>
       </Dialog>
+
+      {/* Refonte flux : reçu de dispensation imprimable */}
+      {receipt && (
+        <Dialog open onOpenChange={(open) => { if (!open) setReceipt(null); }}>
+          <div className="print-area bg-white p-6 rounded-xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center justify-between">
+                <span>Reçu de Dispensation • {receipt.number}</span>
+                <Button variant="outline" size="sm" className="no-print" onClick={() => window.print()}>
+                  <Printer className="w-4 h-4 mr-1.5" /> Imprimer
+                </Button>
+              </DialogTitle>
+            </DialogHeader>
+            <div className="py-4 space-y-3 text-sm">
+              <p className="text-xs text-slate-500 uppercase tracking-wider font-semibold">{receipt.hospitalName} — Pharmacie interne</p>
+              <p><span className="font-semibold">Patient :</span> {receipt.patientName} ({receipt.patientId})</p>
+              <p><span className="font-semibold">Date :</span> {new Date(receipt.date).toLocaleString('fr-FR')}</p>
+              <table className="w-full text-sm border-t border-slate-200">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+                    <th className="py-1.5">Médicament</th>
+                    <th className="py-1.5 text-right">Quantité délivrée</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {receipt.items.map((it, i) => (
+                    <tr key={i} className="border-b border-slate-100">
+                      <td className="py-1.5 font-medium text-slate-800">{it.name}</td>
+                      <td className="py-1.5 text-right">{it.qty} {it.unit || ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-xs text-slate-500">Total : {receipt.totalItems} unité(s) délivrée(s)</p>
+              {receipt.observations && <p className="text-xs text-slate-500 italic">Observations : {receipt.observations}</p>}
+              <p className="text-xs text-slate-500">Délivré par : {receipt.pharmacist} — médicament remis au patient</p>
+            </div>
+          </div>
+          <DialogFooter className="no-print">
+            <Button variant="outline" onClick={() => setReceipt(null)}>Fermer</Button>
+          </DialogFooter>
+        </Dialog>
+      )}
 
       {/* PO Modal */}
       <Dialog open={showPOModal} onOpenChange={setShowPOModal}>

@@ -193,17 +193,36 @@ export function PatientRecordPDF({ patient }: { patient: Patient }) {
 
 // Sous-composant : liste des consultations du dossier (lit le contexte).
 function ConsultationList({ patientId }: { patientId: string }) {
-  const { consultations, patients, users } = useApp();
+  const { consultations, patients, users, episodes } = useApp();
   const patient = patients.find(p => p.id === patientId);
   const patientConsultations = consultations.filter(c => patient?.history?.includes(c.id));
 
   if (patientConsultations.length === 0) return <p className="text-stone-400 italic text-sm">—</p>;
 
+  // Refonte flux : regroupement par ÉPISODE DE SOINS — la chronologie du dossier
+  // (prélèvements, hospitalisations, ré-consultations) devient explicite.
+  const episodeOf = (consultId: string) =>
+    episodes.find(e => e.consultationIds.includes(consultId));
+
   return (
     <>
       {patientConsultations.map((cons, idx) => {
         const doctorName = users.find(u => u.id === cons.doctorId)?.name || 'Consultant';
+        const ep = episodeOf(cons.id);
+        const prevEp = idx > 0 ? episodeOf(patientConsultations[idx - 1].id) : undefined;
+        const isNewEpisode = ep && ep.id !== prevEp?.id;
+        const outcomeLabel: Record<string, string> = { gueri: 'Guérison', deces: 'Décès', transfert: 'Transfert', encours: 'En cours' };
         return (
+          <React.Fragment key={cons.id}>
+          {isNewEpisode && (
+            <div className="mt-4 mb-2 px-3 py-2 rounded-lg bg-indigo-50 border border-indigo-200 text-xs">
+              <span className="font-bold text-indigo-900">Épisode de soins — ouvert le {new Date(ep.openedAt).toLocaleDateString('fr-FR')}</span>
+              <span className="text-indigo-600">
+                {ep.closedAt ? ` · clôturé le ${new Date(ep.closedAt).toLocaleDateString('fr-FR')} · issue : ${outcomeLabel[ep.outcome ?? 'encours']}` : ' · en cours'}
+                {ep.note ? ` · ${ep.note}` : ''}
+              </span>
+            </div>
+          )}
           <div key={cons.id} className="border border-stone-200 rounded-lg p-4 relative">
             <div className="flex justify-between items-start border-b border-stone-100 pb-2 mb-3">
               <div>
@@ -241,6 +260,7 @@ function ConsultationList({ patientId }: { patientId: string }) {
               <div className="mt-3"><ConsultationSpecialtyDetails cons={cons} /></div>
             )}
           </div>
+          </React.Fragment>
         );
       })}
     </>

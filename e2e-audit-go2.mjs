@@ -109,7 +109,7 @@ await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Césarienne programmée");
 await b.evalP(`(() => { const cb=[...document.querySelectorAll('input[type=checkbox]')].find(c=>c.closest('label')&&c.closest('label').textContent.includes('Hospitaliser')); if(cb)cb.click(); return 1; })()`);
 await b.sleep(300);
-await b.clickBtn("Hospitaliser & Clôturer"); await b.sleep(1000);
+await b.clickBtn("Hospitaliser & poursuivre"); await b.sleep(1000);
 await b.nav("/bloc"); await b.waitText("Bloc Opératoire", 8000); await b.sleep(600);
 await b.clickBtn("Enregistrer une intervention"); await b.sleep(600);
 await b.setVal(`document.getElementById('bloc-intervention')`, "Césarienne — présentation siège");

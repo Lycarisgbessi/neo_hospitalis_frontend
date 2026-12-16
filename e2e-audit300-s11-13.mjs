@@ -1,5 +1,5 @@
 // ═══ AUDIT 300 — SECTIONS 11-13 : Multi-postes + Finance + Dashboard (SC-225→258) ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount, cloturerGueri } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT 300 §11-13 (Multi-postes + Finance + Dashboard)");
@@ -16,7 +16,7 @@ async function consulterEtClore(name, diag) {
   await b.selCard(name); await b.sleep(600);
   await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
   await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, diag);
-  await b.clickBtn("Clôturer la Consultation"); await b.sleep(900);
+  await cloturerGueri(b);
 }
 await consulterEtClore("TEST-Palu", "Accès palustre simple — traitement antipaludique");
 await consulterEtClore("TEST-HTA", "Hypertension artérielle stade 1 — régime et Amlodipine");

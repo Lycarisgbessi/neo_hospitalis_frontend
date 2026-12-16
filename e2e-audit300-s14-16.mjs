@@ -1,5 +1,5 @@
 // ═══ AUDIT 300 — SECTIONS 14-16 : Données + UI/PWA/Impression + Résilience (SC-259→300) ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, cloturerGueri } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT 300 §14-16 (Données + UI + Résilience)");
@@ -13,7 +13,7 @@ await b.nav("/doctor"); await b.sleep(600);
 await b.selCard("TEST-Persist"); await b.sleep(600);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Grippe saisonnière — clôture");
-await b.clickBtn("Clôturer la Consultation"); await b.sleep(900);
+await cloturerGueri(b);
 
 // ═══ SECTION 14 — DONNÉES ═══
 const keysBefore = await b.evalP(`Object.keys(localStorage).filter(k=>k.startsWith('hospi_')).length`);

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp, Order, LabResultRow, generateId, LAB_REFERENCE_RANGES } from '../context/AppContext';
 import { criticalLabFlags } from '../lib/his';
+import { computeLabFlag, labReferenceFor } from '../lib/automatisation';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { TestTube, Search, FlaskConical, AlertTriangle, CheckCircle, FileText, Wrench, PackagePlus } from 'lucide-react';
@@ -10,8 +11,12 @@ import { Badge } from '../components/ui/Badge';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { useToast } from '../components/Toast';
 
+/** Choix du paramètre dans le catalogue ISO 15189 ou saisie libre ponctuelle. */
+const CATALOG_PARAM = '__catalog__';
+const OTHER_PARAM = '__other__';
+
 export default function LabPage() {
-  const { patients, orders, updateOrder, completeOrder, updatePatient, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser } = useApp();
+  const { patients, orders, updateOrder, completeOrder, pushPatientRecord, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
   
@@ -68,19 +73,41 @@ export default function LabPage() {
   }, [registerPage, unregisterPage, paidOrders]);
 
   const addLabRow = () => setLabResultRows([...labResultRows, { param: '', result: '', unit: '', reference: '', flag: 'normal' }]);
-  // Fix #11 : auto-remplit les références depuis la base de valeurs normales
-  const autoFillReference = (index: number, param: string) => {
-    const ref = LAB_REFERENCE_RANGES[param.trim()];
-    if (ref) {
-      setLabResultRows(prev => prev.map((row, i) =>
-        i === index ? { ...row, unit: ref.unit, reference: ref.range } : row
-      ));
+
+  // Refonte flux (ISO 15189) : le paramètre est choisi dans le CATALOGUE —
+  // unité, référence normale et flag viennent automatiquement du référentiel.
+  // Le technicien ne saisit que la VALEUR mesurée.
+  const setRowParam = (index: number, choice: string) => {
+    if (choice === OTHER_PARAM) {
+      setLabResultRows(prev => prev.map((row, i) => i === index ? { ...row, param: '', unit: '', reference: '', flag: 'normal' } : row));
+      return;
     }
+    const param = choice === CATALOG_PARAM ? '' : choice;
+    const ref = param ? labReferenceFor(param) : null;
+    setLabResultRows(prev => prev.map((row, i) => i === index
+      ? { ...row, param, unit: ref?.unit ?? '', reference: ref?.range ?? '', flag: 'normal' }
+      : row));
   };
+
   const updateLabRow = (index: number, field: keyof LabResultRow, value: string) => {
     const newRows = [...labResultRows];
-    // Fix D3 : le flag est une union littérale — cast typé à l'écriture
-    newRows[index][field] = (field === 'flag' ? value as LabResultRow['flag'] : value) as never;
+    if (field === 'result') {
+      // Flag calculé AUTOMATIQUEMENT depuis les bornes du catalogue (override
+      // manuel possible ensuite — la resaisie de la valeur recalcule).
+      const numeric = parseFloat(value);
+      const auto = isNaN(numeric) ? null : computeLabFlag(numeric, newRows[index].param);
+      newRows[index].flag = (auto ?? newRows[index].flag) as LabResultRow['flag'];
+      newRows[index].result = value;
+    } else if (field === 'flag') {
+      newRows[index].flag = value as LabResultRow['flag'];
+    } else if (field === 'param') {
+      newRows[index].param = value;
+      // Saisie libre d'un nom du catalogue → unité + référence auto (ISO 15189)
+      const ref = labReferenceFor(value);
+      if (ref) { newRows[index].unit = ref.unit; newRows[index].reference = ref.range; }
+    } else {
+      newRows[index][field] = value as never;
+    }
     setLabResultRows(newRows);
   };
   const removeLabRow = (index: number) => {
@@ -95,7 +122,14 @@ export default function LabPage() {
         .filter((line: string) => line.startsWith('- '))
         .map((line: string) => line.substring(2).replace(/^Autre:\s*/, ''));
       if (tests.length > 0) {
-        setLabResultRows(tests.map((param: string) => ({ param, result: '', unit: '', reference: '', flag: 'normal' })));
+        // Refonte flux : match catalogue case-insensitive pour pré-remplir
+        // unité + référence dès l'ouverture du bon
+        const catalogNames = Object.keys(LAB_REFERENCE_RANGES);
+        setLabResultRows(tests.map((param: string) => {
+          const matched = catalogNames.find(c => c.toLowerCase() === param.trim().toLowerCase());
+          const ref = matched ? LAB_REFERENCE_RANGES[matched] : null;
+          return { param: matched ?? param, result: '', unit: ref?.unit ?? '', reference: ref?.range ?? '', flag: 'normal' as const };
+        }));
       } else {
         setLabResultRows([{ param: '', result: '', unit: '', reference: '', flag: 'normal' }]);
       }
@@ -118,25 +152,27 @@ export default function LabPage() {
 
         // Add to medical records so doctor can see it in real-time
         const patient = patients.find(p => p.id === order.patientId);
+        const critical = criticalLabFlags(validRows);
         if (patient) {
           // Audit X3 : résumé complet (tous les examens), sans tiret résiduel
           const tests = order.details.split('\n').slice(1).map(l => l.replace(/^-\s*/, '').trim()).filter(Boolean);
-          const newRecord = {
-            id: generateId('LAB-RES'),
-            date: new Date().toISOString(),
+          pushPatientRecord(patient.id, {
             type: 'lab_result',
             summary: `Résultats d'analyses : ${tests.join(', ') || 'Bilan biologique'}`,
             details: {
               results: validRows,
-              notes: labGeneralNotes
-            }
-          };
-          updatePatient(patient.id, {
-            medicalRecords: [...(patient.medicalRecords || []), newRecord]
+              notes: labGeneralNotes,
+              critical: critical.length > 0,
+            },
           });
+          if (critical.length > 0) {
+            toast.error(`${critical.length} valeur(s) critique(s) — prescripteur notifié immédiatement (${order.prescribedBy}).`);
+          } else {
+            toast.success('Résultats signés et transmis au prescripteur.');
+          }
+        } else {
+          toast.success('Résultats signés.');
         }
-        
-        toast.success('Résultats signés et transmis au médecin — réactifs décrémentés du stock Laboratoire.');
       }
       setSelectedOrder(null);
       setLabResultRows([{ param: '', result: '', unit: '', reference: '', flag: 'normal' }]);
@@ -325,32 +361,69 @@ export default function LabPage() {
                 <div className="col-span-1"></div>
              </div>
 
-             {labResultRows.map((row, idx) => (
+             {labResultRows.map((row, idx) => {
+                const isCatalog = row.param !== '' && labReferenceFor(row.param) !== null;
+                return (
                 <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded-lg border border-slate-200">
+                   {/* Refonte flux : paramètre = sélection dans le CATALOGUE (ISO 15189),
+                       saisie libre seulement via « Autre » — unités/référence/flag auto */}
                    <div className="col-span-1 md:col-span-4">
-                      <Input value={row.param} onChange={e => { updateLabRow(idx, 'param', e.target.value); autoFillReference(idx, e.target.value); }} placeholder="Ex: Hémoglobine" className="h-9 bg-white" />
+                      {isCatalog ? (
+                        <div className="flex items-center gap-2 h-9 px-2 bg-white rounded-md border border-slate-300 text-sm">
+                          <span className="font-semibold text-slate-800">{row.param}</span>
+                          <button type="button" className="text-[10px] text-purple-600 underline shrink-0"
+                            onClick={() => setRowParam(idx, OTHER_PARAM)}>libre</button>
+                        </div>
+                      ) : (
+                        <select
+                          value={row.param === '' ? (row.result === '' && row.unit === '' ? '' : OTHER_PARAM) : OTHER_PARAM}
+                          onChange={e => setRowParam(idx, e.target.value)}
+                          className="w-full h-9 rounded-md border border-slate-300 text-sm px-2 bg-white"
+                          aria-label="Paramètre du catalogue"
+                        >
+                          <option value="">— Choisir dans le catalogue —</option>
+                          {Object.keys(LAB_REFERENCE_RANGES).map(p => (
+                            <option key={p} value={p}>{p} ({LAB_REFERENCE_RANGES[p].range} {LAB_REFERENCE_RANGES[p].unit})</option>
+                          ))}
+                          <option value={OTHER_PARAM}>Autre (saisie libre)</option>
+                        </select>
+                      )}
+                      {row.param !== '' && !isCatalog && (
+                        <Input value={row.param} onChange={e => updateLabRow(idx, 'param', e.target.value)} placeholder="Paramètre libre" className="h-9 bg-white mt-1" />
+                      )}
                    </div>
                    <div className="col-span-1 md:col-span-2">
                       <Input value={row.result} onChange={e => updateLabRow(idx, 'result', e.target.value)} placeholder="Valeur" className={`h-9 bg-white font-bold ${row.flag !== 'normal' ? 'text-red-600' : ''}`} />
                    </div>
                    <div className="col-span-1 md:col-span-1">
-                      <select value={row.flag} onChange={e => updateLabRow(idx, 'flag', e.target.value)} className={`w-full h-9 rounded-md border border-slate-300 text-sm px-2 bg-white ${row.flag !== 'normal' ? 'text-red-600 font-bold border-red-300' : ''}`}>
-                         <option value="normal">-</option>
+                      <select value={row.flag} onChange={e => updateLabRow(idx, 'flag', e.target.value)} className={`w-full h-9 rounded-md border border-slate-300 text-sm px-2 bg-white ${row.flag === 'high' || row.flag === 'low' ? 'text-red-600 font-bold border-red-300' : row.flag === 'normal' && row.result ? 'text-emerald-700 font-semibold' : ''}`} aria-label="Flag">
+                         <option value="normal">N (Normal)</option>
                          <option value="high">H (Haut)</option>
                          <option value="low">L (Bas)</option>
                       </select>
                    </div>
+                   {/* Unité + référence : AUTO depuis le catalogue (lecture seule) —
+                       éditable uniquement pour un paramètre libre */}
                    <div className="col-span-1 md:col-span-2">
-                      <Input value={row.unit} onChange={e => updateLabRow(idx, 'unit', e.target.value)} placeholder="Ex: g/dL" className="h-9 bg-white" />
+                      {isCatalog ? (
+                        <div className="h-9 px-2 flex items-center bg-slate-100 rounded-md border border-slate-200 text-sm text-slate-600">{row.unit || '—'}</div>
+                      ) : (
+                        <Input value={row.unit} onChange={e => updateLabRow(idx, 'unit', e.target.value)} placeholder="Ex: g/dL" className="h-9 bg-white" />
+                      )}
                    </div>
                    <div className="col-span-1 md:col-span-2">
-                      <Input value={row.reference} onChange={e => updateLabRow(idx, 'reference', e.target.value)} placeholder="Ex: 12.0 - 16.0" className="h-9 bg-white text-xs" />
+                      {isCatalog ? (
+                        <div className="h-9 px-2 flex items-center bg-slate-100 rounded-md border border-slate-200 text-xs text-slate-600">{row.reference || '—'}</div>
+                      ) : (
+                        <Input value={row.reference} onChange={e => updateLabRow(idx, 'reference', e.target.value)} placeholder="Ex: 12.0 - 16.0" className="h-9 bg-white text-xs" />
+                      )}
                    </div>
                    <div className="col-span-1 md:col-span-1 text-center">
                       <Button variant="ghost" onClick={() => removeLabRow(idx)} className="h-9 w-9 p-0 text-red-500 hover:bg-red-50 hover:text-red-700">×</Button>
                    </div>
                 </div>
-             ))}
+                );
+             })}
 
              <Button variant="outline" onClick={addLabRow} className="w-full border-dashed text-purple-700 border-purple-200 hover:bg-purple-50">
                 + Ajouter un paramètre

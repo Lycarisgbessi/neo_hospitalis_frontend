@@ -1,5 +1,5 @@
 // ═══ AUDIT 300 — SECTIONS 6-10 : Dictée/IA + Labo + Imagerie + Pharmacie + Soins (SC-163→224) ═══
-import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount } from "./e2e-audit300-lib.mjs";
+import { makeBrowser, makeReport, runWizard, loginAs, admettre, payer, sleep, createAccount, cloturerGueri } from "./e2e-audit300-lib.mjs";
 
 const b = await makeBrowser();
 const { step, bilan } = makeReport("AUDIT 300 §6-10 (Dictée + Services)");
@@ -50,7 +50,7 @@ for (const patient of ["TEST-Lab", "TEST-Imag", "TEST-Pharma", "TEST-Soins"]) {
   await b.selCard(patient); await b.sleep(500);
   await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
   await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Suivi — clôture");
-  await b.clickBtn("Clôturer la Consultation"); await b.sleep(900);
+  await cloturerGueri(b);
 }
 await b.nav("/caisse"); await b.waitText("Facturations en Attente", 8000); await b.sleep(600);
 for (let i = 0; i < 4; i++) {
@@ -94,7 +94,8 @@ await b.clickBtn("Rédiger le CR"); await b.sleep(700);
 const modalityInOrder = await b.evalP(`(() => { const o=JSON.parse(localStorage.getItem('hospi_orders')).find(x=>x.type==='imagerie'); return o ? o.details.includes('Échographie') : false; })()`);
 step("SC-198", "Modalité imagerie enregistrée (Échographie) + champs CR", modalityInOrder, `ordre détail contient la modalité: ${modalityInOrder}`);
 await b.evalP(`(() => { const t=[...document.querySelectorAll('textarea')].find(x=>x.placeholder && x.placeholder.toLowerCase().includes('conclusion')); if(t){Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(t,'Compte-rendu échographique : foie normal, vésicule saine.'); t.dispatchEvent(new Event('input',{bubbles:true})); return 1;} const t2=[...document.querySelectorAll('textarea')]; const ta=t2[t2.length-1]; if(ta){Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(ta,'Compte-rendu échographique : foie normal.'); ta.dispatchEvent(new Event('input',{bubbles:true})); return 2;} return 0; })()`);
-await b.evalP(`(() => { const i=document.getElementById('f-imageriepage-279'); if(i){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(i,'Échographie abdominale'); i.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return 0; })()`);
+// Refonte flux : le titre est AUTOMATIQUE depuis la prescription (div non éditable) — le setter Input ne s'applique que si le champ reste éditable
+await b.evalP(`(() => { const i=document.getElementById('f-imageriepage-279'); if(i && i.tagName === 'INPUT'){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(i,'Échographie abdominale'); i.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return i ? 'AUTO-TITLE' : 0; })()`);
 await b.sleep(300);
 await b.clickBtn("Signer le CR & Transmettre"); await b.sleep(1100);
 const imgCompleted = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='imagerie' && o.status==='completed')`);
