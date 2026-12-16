@@ -860,7 +860,11 @@ export function slugifyTenant(name: string, existingSlugs: string[] = []): strin
  */
 function migrateLegacyToTenants(): void {
   try {
-    if (localStorage.getItem('hospi_tenants')) return; // registre déjà présent
+    // Un registre VIDE ('[]' écrit par le portail) ne bloque pas la migration —
+    // seul un registre contenant réellement des établissements la court-circuite.
+    const rawTenants = localStorage.getItem('hospi_tenants');
+    const existingTenants: unknown[] = rawTenants ? JSON.parse(rawTenants) : [];
+    if (existingTenants.length > 0) return; // registre réel déjà présent
     if (localStorage.getItem('hospi_isSetup') !== 'true') return; // rien à migrer
     let profile: { name?: string; city?: string; phone?: string } = {};
     try { profile = JSON.parse(localStorage.getItem('hospi_hospitalProfile') || '{}'); } catch { /* profil absent */ }
@@ -983,8 +987,23 @@ const defaultOrders: Order[] = [
 ];
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  // Registre GLOBAL des établissements (clé non scopée — partagée par le portail)
-  const [tenants, setTenants] = useLocalStorage<Tenant[]>('hospi_tenants', []);
+  // Registre GLOBAL des établissements (clé non scopée — partagée par le portail).
+  // Persistance manuelle : ne JAMAIS écrire un registre vide (un '[]' écrit au
+  // montage du portail bloquerait la migration legacy des données existantes).
+  const [tenants, setTenantsState] = useState<Tenant[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('hospi_tenants');
+      return raw ? (JSON.parse(raw) as Tenant[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    if (tenants.length > 0) {
+      window.localStorage.setItem('hospi_tenants', JSON.stringify(tenants));
+    }
+  }, [tenants]);
+  const setTenants = (value: Tenant[] | ((prev: Tenant[]) => Tenant[])) => setTenantsState(prev => (value instanceof Function ? value(prev) : value));
   const tenant = tenants.find(t => t.slug === TENANT_SLUG) ?? null;
 
   const [isSetup, setSetup] = useLocalStorage<boolean>('hospi_isSetup', false);

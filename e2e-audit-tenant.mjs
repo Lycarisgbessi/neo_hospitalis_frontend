@@ -1,7 +1,7 @@
 // ═══ MULTI-ÉTABLISSEMENTS — liens dédiés, comptes et données isolés (~20 checks) ═══
 import { makeBrowser, makeReport, sleep, createAccount, loginAs, admettre } from "./e2e-audit300-lib.mjs";
 
-const b = await makeBrowser();
+const b = await makeBrowser(process.env.E2E_URL ? { url: process.env.E2E_URL } : {});
 const { step, bilan } = makeReport("MULTI-ÉTABLISSEMENTS (liens dédiés + isolation)");
 
 // ── §1. Création de la Clinique La Grâce ──
