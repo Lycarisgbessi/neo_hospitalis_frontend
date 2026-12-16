@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useApp, ModuleType, ServiceBudgets, HospitalProfile, UserRole, generateId, hashPassword } from '../context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
-import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge, Archive } from 'lucide-react';
+import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge, Archive, Link2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Input } from '../components/ui/Input';
@@ -23,10 +23,11 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog, tenants, tenant, tenantSlug } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [profileDraft, setProfileDraft] = useState<HospitalProfile>(hospitalProfile);
   // Sécurité du compte : changement de mot de passe par l'utilisateur connecté
   const [pwdOld, setPwdOld] = useState('');
@@ -227,7 +228,32 @@ export default function SettingsPage() {
         </Card>
       </div>
 
-      <Card className="border-0 shadow-sm ring-1 ring-slate-200">
+      <Card className="border-blue-200">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-blue-900">
+              <Link2 className="w-5 h-5" /> Lien dédié de l'établissement
+            </CardTitle>
+            <CardDescription>Communiquez ce lien à vos équipes : chaque acteur (médecin, infirmier, pharmacien, laborantin…) crée son compte depuis ce lien. Les comptes et les données appartiennent exclusivement à {hospitalProfile.name}.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-6">
+            <div className="flex items-center gap-2">
+              <code className="flex-1 px-3 py-2.5 rounded-lg bg-blue-50 border border-blue-200 text-sm font-mono text-blue-900 truncate">
+                {typeof window !== 'undefined' ? window.location.origin : ''}/c/{tenantSlug}
+              </code>
+              <Button
+                onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/c/${tenantSlug}`).then(() => { setLinkCopied(true); window.setTimeout(() => setLinkCopied(false), 2000); }).catch(() => {}); }}
+                className="bg-blue-600 hover:bg-blue-700 shrink-0"
+              >
+                {linkCopied ? '✓ Copié' : 'Copier le lien'}
+              </Button>
+            </div>
+            <p className="text-xs text-slate-400 mt-2">
+              {tenants.length} établissement(s) enregistré(s) sur ce navigateur{tenant ? ` — vous gérez « ${tenant.name} »` : ''}.
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm ring-1 ring-slate-200">
         <CardHeader className="bg-slate-50/50 border-b border-slate-100">
           <CardTitle className="text-lg flex items-center">
             <Building2 className="w-5 h-5 mr-2 text-blue-600" />

@@ -13,16 +13,16 @@ await payer(b, "FL2-Hospi");
 await b.nav("/doctor"); await b.sleep(600);
 await b.selCard("FL2-Hospi"); await b.sleep(600);
 // épisode ouvert à la sélection du dossier
-const epActive = await b.evalP(`JSON.parse(localStorage.getItem('hospi_episodes')||'[]').find(e => e.status === 'active')`);
+const epActive = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'episodes')||'[]').find(e => e.status === 'active')`);
 step("F2-1", "Sélection du dossier → épisode de soins actif ouvert", Boolean(epActive), epActive?.id ?? 'aucun');
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 // PAS de diagnostic saisi — hospitaliser directement
 await b.clickBtn("Hospitaliser & poursuivre"); await b.sleep(1300);
 const hospiPat = await b.getPat("FL2-Hospi");
 step("F2-2", "Hospitalisation SANS diagnostic → status hospitalized", hospiPat.status === 'hospitalized', hospiPat.status);
-const admConsult = await b.evalP(`(() => { const cs = JSON.parse(localStorage.getItem('hospi_consultations')); const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); return p.history.length ? cs.find(c => c.id === p.history[p.history.length - 1]) : null; })()`);
+const admConsult = await b.evalP(`(() => { const cs = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'consultations')); const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); return p.history.length ? cs.find(c => c.id === p.history[p.history.length - 1]) : null; })()`);
 step("F2-3", "Consultation d'admission enregistrée (« En cours d'investigation »)", admConsult?.finalDiagnosis === "En cours d'investigation", admConsult?.finalDiagnosis);
-const epAfter = await b.evalP(`JSON.parse(localStorage.getItem('hospi_episodes')||'[]').find(e => e.status === 'active')`);
+const epAfter = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'episodes')||'[]').find(e => e.status === 'active')`);
 step("F2-4", "Épisode actif contient la consultation d'admission", Boolean(epAfter) && epAfter.consultationIds.includes(admConsult.id), JSON.stringify(epAfter?.consultationIds?.length ?? 0));
 
 // ── §2. Poursuite des soins : ordres pendant l'hospitalisation ──
@@ -31,7 +31,7 @@ await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.clickBtn("Ordonnance"); await b.sleep(600);
 await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Ex: Paracétamol')`, "Paracétamol 500mg");
 await b.clickBtn("Valider & Enregistrer"); await b.sleep(700);
-const ordAfter = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); return JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.patientId === p.id && o.status === 'pending').length; })()`);
+const ordAfter = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); return JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o => o.patientId === p.id && o.status === 'pending').length; })()`);
 step("F2-5", "Ordonnance posée pendant l'hospitalisation (continuation)", ordAfter >= 1, String(ordAfter));
 
 // ── §3. Labo : catalogue + flag auto + critique ──
@@ -64,7 +64,7 @@ const flagL = await b.evalP(`(() => { const f=[...document.querySelectorAll('sel
 const banner = await b.evalP(`document.body.innerText.includes('Valeurs critiques')`);
 step("F2-8", "Flag calculé : 6 → low (L) + bandeau valeurs critiques", flagL === 'low' && banner, `${flagL}, banner=${banner}`);
 await b.clickBtn("Signer & Transmettre"); await b.sleep(900);
-const labRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'lab_result'); })()`);
+const labRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'lab_result'); })()`);
 step("F2-9", "Résultat labo transmis au dossier du patient", labRecord);
 
 // ── §4. Imagerie : titre auto depuis la prescription ──
@@ -87,7 +87,7 @@ const titleAuto = await b.evalP(`(() => { const d = document.getElementById('f-i
 step("F2-10", "Titre du CR AUTOMATIQUE depuis la prescription (non retapé)", titleAuto !== 'EDITABLE' && titleAuto.length > 3, titleAuto);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.toLowerCase().includes('conclusion'))`, "Foie normal, vésicule saine.");
 await b.clickBtn("Signer le CR & Transmettre"); await b.sleep(900);
-const imaRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'imagerie_result'); })()`);
+const imaRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'imagerie_result'); })()`);
 step("F2-11", "CR imagerie transmis au dossier", imaRecord);
 
 // ── §5. Pharmacie : résolution auto + rupture + décrément + reçu ──
@@ -106,13 +106,13 @@ await b.clickBtn("Traiter l'ordonnance"); await b.sleep(800);
 // les médicaments de l'ordonnance SEULS sont proposés (résolution auto)
 const rows = await b.evalP(`JSON.stringify([...document.querySelectorAll('.fixed.inset-0.z-50 div')].filter(d => d.className.includes('rounded-lg border') && d.textContent.includes('Prescrit')).map(d => d.textContent.slice(0, 40)))`);
 step("F2-12", "Délivrance : résolution automatique ordonnance → stock (Ocytocine proposé)", rows.includes('Ocytocine'), rows.slice(0, 80));
-const qtyPre = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pharmacyStock')).find(s => s.name.includes('Ocytocine') && s.quantity > 0)?.quantity`);
+const qtyPre = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock')).find(s => s.name.includes('Ocytocine') && s.quantity > 0)?.quantity`);
 await b.clickBtn("Confirmer la délivrance"); await b.sleep(1300);
-const qtyPost = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pharmacyStock')).find(s => s.name.includes('Ocytocine') && s.quantity >= 0)?.quantity`);
+const qtyPost = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock')).find(s => s.name.includes('Ocytocine') && s.quantity >= 0)?.quantity`);
 step("F2-13", "Décrément AUTOMATIQUE du stock à la confirmation", qtyPost === qtyPre - 1, `${qtyPre} → ${qtyPost}`);
 const receipt = await b.evalP(`document.body.innerText.includes('Reçu de Dispensation')`);
 step("F2-14", "Reçu de dispensation généré (imprimable)", receipt);
-const dispRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); const r = (p.medicalRecords||[]).find(r => r.type === 'dispensation' && r.details.items); return r ? JSON.stringify(r.details.items) : null; })()`);
+const dispRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); const r = (p.medicalRecords||[]).find(r => r.type === 'dispensation' && r.details.items); return r ? JSON.stringify(r.details.items) : null; })()`);
 step("F2-15", "Dispensation structurée au dossier (items nommés)", Boolean(dispRecord), (dispRecord || '').slice(0, 60));
 await b.clickBtn("Fermer"); await b.sleep(400);
 
@@ -127,18 +127,18 @@ await b.sleep(500);
 await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === '37.0')`, "38.2");
 await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === '120/80')`, "130/85");
 await b.clickBtn("Enregistrer les constantes"); await b.sleep(900);
-const constRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'constantes' && r.details.temperature === '38.2'); })()`);
+const constRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'constantes' && r.details.temperature === '38.2'); })()`);
 step("F2-17", "Constantes enregistrées au dossier (record 'constantes')", constRecord);
 
 // ── §7. Médecin reçoit : boîte de réception des résultats ──
 await loginAs(b, "Dr Test Admin", "admin2024");
 await b.nav("/doctor"); await b.sleep(700);
 await b.selCard("FL2-Hospi"); await b.sleep(700);
-const inboxNew = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); const seen = p.resultsSeenAt ? new Date(p.resultsSeenAt).getTime() : 0; return (p.medicalRecords||[]).filter(r => new Date(r.date).getTime() > seen).length; })()`);
+const inboxNew = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); const seen = p.resultsSeenAt ? new Date(p.resultsSeenAt).getTime() : 0; return (p.medicalRecords||[]).filter(r => new Date(r.date).getTime() > seen).length; })()`);
 const inboxCard = await b.evalP(`document.body.innerText.includes('Résultats & Suivi')`);
 step("F2-18", "Boîte de réception — nouveaux résultats non vus (labo+imagerie+constantes+dispensation)", inboxNew >= 3 && inboxCard, `${inboxNew} nouveaux, carte=${inboxCard}`);
 await b.clickBtn("Marquer comme vu"); await b.sleep(700);
-const seenAt = await b.evalP(`Boolean(JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi').resultsSeenAt)`);
+const seenAt = await b.evalP(`Boolean(JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi').resultsSeenAt)`);
 step("F2-19", "« Marquer comme vu » → resultsSeenAt horodaté", seenAt);
 
 // ── §8. Clôture : 3 issues ──
@@ -150,9 +150,9 @@ step("F2-20", "Dialog des issues de clôture (guérison/transfert/décès)", dia
 await b.clickBtn("Guérison"); await b.sleep(1500);
 const closedPat = await b.getPat("FL2-Hospi");
 step("F2-21", "Clôture guérison → treated + sorti d'hospitalisation", closedPat.status === 'treated', closedPat.status);
-const hospRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'hospitalisation' && r.details.issue === 'gueri'); })()`);
+const hospRecord = await b.evalP(`(() => { const p = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === 'FL2-Hospi'); return (p.medicalRecords||[]).some(r => r.type === 'hospitalisation' && r.details.issue === 'gueri'); })()`);
 step("F2-22", "Résumé de séjour avec issue 'gueri' + diagnostic", hospRecord);
-const epClosed = await b.evalP(`JSON.parse(localStorage.getItem('hospi_episodes')||'[]').find(e => e.patientId === ${JSON.stringify(closedPat.id)} && e.status === 'closed')`);
+const epClosed = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'episodes')||'[]').find(e => e.patientId === ${JSON.stringify(closedPat.id)} && e.status === 'closed')`);
 step("F2-23", "Épisode de soins clôturé (issue gueri)", Boolean(epClosed) && epClosed.outcome === 'gueri', epClosed?.outcome);
 
 // ── §9. Ré-consultation → NOUVEL épisode (chronologie du dossier) ──
@@ -174,7 +174,7 @@ await cloturerGueri(b);
 await b.sleep(500);
 const retPat = await b.getPat("FL2-Retour");
 step("F2-24", "Ré-consultation → 2 consultations dans le MÊME dossier", retPat.history.length === 2, String(retPat.history.length));
-const retEpisodes = await b.evalP(`(() => { const eps = JSON.parse(localStorage.getItem('hospi_episodes')||'[]').filter(e => e.patientId === ${JSON.stringify(retPat.id)}); return eps.length; })()`);
+const retEpisodes = await b.evalP(`(() => { const eps = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'episodes')||'[]').filter(e => e.patientId === ${JSON.stringify(retPat.id)}); return eps.length; })()`);
 step("F2-25", "2 épisodes de soins distincts (chronologie)", retEpisodes === 2, String(retEpisodes));
 
 bilan();

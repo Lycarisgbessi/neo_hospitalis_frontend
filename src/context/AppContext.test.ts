@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hashPassword, generateId } from './AppContext';
+import { hashPassword, generateId, slugifyTenant, slugifyTenantBase } from './AppContext';
 
 describe('hashPassword', () => {
   it('produit un hash déterministe', () => {
@@ -39,5 +39,30 @@ describe('generateId', () => {
     const id = generateId('T');
     const suffix = id.slice('T-'.length);
     expect(/^[0-9A-F]+$/.test(suffix)).toBe(true);
+  });
+});
+
+
+describe('slugifyTenant (multi-établissements)', () => {
+  it('normalise accents, casse et espaces', () => {
+    expect(slugifyTenantBase('Clinique La Grâce')).toBe('clinique-la-grace');
+    expect(slugifyTenantBase('HÔPITAL Étoile du Sud')).toBe('hopital-etoile-du-sud');
+  });
+
+  it('gère les noms sans caractères valides → repli', () => {
+    expect(slugifyTenantBase('***')).toBe('etablissement');
+  });
+
+  it('ajoute un suffixe aléatoire de 4 caractères', () => {
+    const slug = slugifyTenant('Clinique Miséricorde');
+    expect(slug.startsWith('clinique-misericorde-')).toBe(true);
+    expect(slug.slice(-4).length).toBe(4);
+  });
+
+  it('garantit l’unicité contre les slugs existants', () => {
+    const existing = ['clinique-x-aaaa'];
+    const slug = slugifyTenant('Clinique X', existing);
+    expect(slug).not.toBe('clinique-x-aaaa');
+    expect(slug.startsWith('clinique-x-')).toBe(true);
   });
 });

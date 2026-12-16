@@ -17,18 +17,18 @@ await runWizard(b, { mode: 'polyclinic' });
 const mode = await b.LS('hospi_architectureMode');
 step("SC-005", "Mode Polyclinique persisté", JSON.parse(mode) === 'polyclinic', mode);
 const users0 = await b.getUsers();
-step("SC-012", "Lancement → super admin auto-connecté", await b.evalP(`location.pathname === '/'`) && users0.length === 1 && users0[0].role === 'super_admin', users0.map(u=>u.role).join(','));
+step("SC-012", "Lancement → super admin auto-connecté", await b.evalP(`location.pathname.startsWith('/c/')`) && users0.length === 1 && users0[0].role === 'super_admin', users0.map(u=>u.role).join(','));
 
 // SC-002/006/007/008/009/010/011 : sous-scénarios du wizard — vérification structurelle
 const modules = await b.LSJSON('hospi_activeModules');
 // Nouvelle architecture : le wizard part d'un plateau vierge puis « Tout activer »
 // (mode Polyclinique par le preset runWizard) → les 8 modules sont actifs ici.
 step("SC-008", "Preset Tout activer (Polyclinique) → 8 modules actifs", modules && Object.values(modules).every(v => v === true), JSON.stringify(modules));
-step("SC-002", "Reload → pas de re-wizard", await b.evalP(`location.reload(), '1'`) === '1' && await b.evalP(`(async()=>{await new Promise(r=>setTimeout(r,1500)); return location.pathname;})()`).then(p => p === '/') && await b.evalP(`!document.body.innerText.includes('Configurer mon établissement')`));
+step("SC-002", "Reload → pas de re-wizard", await b.evalP(`location.reload(), '1'`) === '1' && await b.evalP(`(async()=>{await new Promise(r=>setTimeout(r,1500)); return location.pathname;})()`).then(p => p.startsWith('/c/')) && await b.evalP(`!document.body.innerText.includes('Configurer mon établissement')`));
 
 // SC-013-019 : comptes et connexion
 await createAccount(b, "Réceptionniste", "TEST-Réception", "demo1234");
-step("SC-013", "Inscription réceptionniste + auto-connexion", await b.evalP(`JSON.parse(localStorage.getItem('hospi_currentUser')||'null')?.role === 'receptionniste'`));
+step("SC-013", "Inscription réceptionniste + auto-connexion", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'currentUser')||'null')?.role === 'receptionniste'`));
 
 await logout(b);
 await b.clickBtn("Créer un compte"); await b.sleep(800);
@@ -37,24 +37,24 @@ step("SC-016", "super_admin absent de l'inscription", !hasSuper);
 await b.evalP(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Connexion')&&x.className.includes('rounded-2xl')); if(b)b.click(); return 1; })()`);
 await b.sleep(600);
 await b.clickBtn("Se connecter"); await b.sleep(900);
-const badLogin = await b.evalP(`JSON.parse(localStorage.getItem('hospi_currentUser')||'null') === null`);
+const badLogin = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'currentUser')||'null') === null`);
 step("SC-019", "Connexion utilisateur inconnu refusée", badLogin);
 
 await b.evalP(`(() => { const i=[...document.querySelectorAll('input')].find(i=>i.placeholder==='Dr Jane Doe'); Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(i,'TEST-Réception'); i.dispatchEvent(new Event('input',{bubbles:true})); return 1; })()`);
 await b.setVal(`document.querySelector('input[type=password]')`, "MAUVAIS");
 await b.clickBtn("Se connecter"); await b.sleep(900);
-step("SC-018", "Mauvais mot de passe refusé", await b.evalP(`JSON.parse(localStorage.getItem('hospi_currentUser')||'null') === null`));
+step("SC-018", "Mauvais mot de passe refusé", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'currentUser')||'null') === null`));
 
 // Session persistée + déconnexion
 await loginAs(b, "TEST-Réception", "demo1234");
 await b.nav("/reception"); await b.sleep(600);
 await b.evalP(`location.reload()`);
 await b.sleep(1800);
-step("SC-020", "Session persistée après reload", await b.evalP(`JSON.parse(localStorage.getItem('hospi_currentUser')||'null')?.name === 'TEST-Réception'`));
+step("SC-020", "Session persistée après reload", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'currentUser')||'null')?.name === 'TEST-Réception'`));
 step("SC-022", "Déconnexion mobile (burger)", await b.evalP(`(() => { const m=document.querySelector('.md\\\\:hidden button[aria-label=\"Ouvrir le menu\"]') || [...document.querySelectorAll('button[aria-label]')].find(x=>x.getAttribute('aria-label')==='Ouvrir le menu'); if(m){m.click();return 1;} return 0; })()`) === 1 && await b.evalP(`[...document.querySelectorAll('button')].some(x=>x.textContent.includes('Déconnexion'))`));
 await b.evalP(`(() => { const btn=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Déconnexion')); if(btn)btn.click(); return 1; })()`);
 await b.waitText("Connexion", 8000); await b.sleep(500);
-step("SC-021", "Déconnexion desktop", await b.evalP(`JSON.parse(localStorage.getItem('hospi_currentUser')||'null') === null`));
+step("SC-021", "Déconnexion desktop", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'currentUser')||'null') === null`));
 
 // Changement de mot de passe : via Settings (super admin) ou profil — tester via l'UI si accessible
 await loginAs(b, "Dr Test Admin", "admin2024");
@@ -85,7 +85,7 @@ if (hasPwdUI) {
   await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Dr Jane Doe')`, "Dr Test Admin");
   await b.setVal(`document.querySelector('input[type=password]')`, "admin9999");
   await b.clickBtn("Se connecter"); await b.sleep(1500);
-  step("SC-026b", "Reconnexion avec le nouveau mdp", await b.evalP(`JSON.parse(localStorage.getItem('hospi_currentUser')||'null')?.name === 'Dr Test Admin'`));
+  step("SC-026b", "Reconnexion avec le nouveau mdp", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'currentUser')||'null')?.name === 'Dr Test Admin'`));
   // Restaurer le mot de passe d'origine
   await b.nav("/settings"); await b.sleep(800);
   await fillPwd('admin9999', 'admin2024', 'admin2024');
@@ -122,7 +122,7 @@ const rbacChecks = [
 for (const [id, who, route] of rbacChecks) {
   await loginAs(b, who);
   await b.nav(route); await b.sleep(700);
-  const blocked = await b.evalP(`location.pathname === '/'`);
+  const blocked = await b.evalP(`location.pathname === '/' || (location.pathname.startsWith('/c/') && location.pathname.split('/').filter(Boolean).length <= 2)`);
   step(id, `RBAC ${who} → ${route} bloqué`, blocked, await b.evalP(`location.pathname`));
 }
 
@@ -154,7 +154,7 @@ await b.nav("/settings"); await b.sleep(800);
 await b.evalP(`(() => { const li=[...document.querySelectorAll('li')].find(l => l.querySelector('div')?.textContent === 'Laboratoire'); const btn=li?.querySelector('button'); if(btn){btn.click(); return 1;} return 0; })()`);
 await b.sleep(600);
 await b.nav("/labo"); await b.sleep(700);
-step("SC-043", "Module Labo désactivé → route bloquée même admin", await b.evalP(`location.pathname === '/'`), await b.evalP(`location.pathname`));
+step("SC-043", "Module Labo désactivé → route bloquée même admin", await b.evalP(`location.pathname === '/' || (location.pathname.startsWith('/c/') && location.pathname.split('/').filter(Boolean).length <= 2)`), await b.evalP(`location.pathname`));
 // réactiver
 await b.nav("/settings"); await b.sleep(800);
 await b.evalP(`(() => { const li=[...document.querySelectorAll('li')].find(l => l.querySelector('div')?.textContent === 'Laboratoire'); const btn=li?.querySelector('button'); if(btn){btn.click(); return 1;} return 0; })()`);
@@ -163,7 +163,7 @@ await b.sleep(400);
 // Bouton retour navigateur
 await b.nav("/"); await b.sleep(500); await b.nav("/settings"); await b.sleep(500);
 await b.evalP(`history.back()`); await b.sleep(500);
-step("SC-297b", "Bouton retour navigateur (section 16, testé ici)", await b.evalP(`location.pathname === '/'`), await b.evalP(`location.pathname`));
+step("SC-297b", "Bouton retour navigateur (section 16, testé ici)", await b.evalP(`location.pathname === '/' || (location.pathname.startsWith('/c/') && location.pathname.split('/').filter(Boolean).length <= 2)`), await b.evalP(`location.pathname`));
 
 bilan();
 b.chrome.kill();

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useToast } from './Toast';
+import { useApp } from '../context/AppContext';
 import { getOrderTitle } from '../hooks/useConsultationWorkflow';
 
 /**
@@ -48,11 +49,14 @@ const isResultEvent = (data: unknown): data is ResultEvent =>
 
 export function OrderNotifications() {
   const toast = useToast();
+  const { tenantSlug } = useApp();
   const channelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
-    const channel = new BroadcastChannel('hospi_events');
+    // Multi-établissements : canal scopé — les notifications ne traversent
+    // pas les établissements.
+    const channel = new BroadcastChannel(tenantSlug ? `hospi_events_${tenantSlug}` : 'hospi_events');
     channelRef.current = channel;
     channel.onmessage = (ev: MessageEvent) => {
       if (isOrderEvent(ev.data)) {
@@ -99,7 +103,7 @@ export function OrderNotifications() {
     };
     return () => { channel.close(); channelRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [tenantSlug]);
 
   return null;
 }

@@ -64,7 +64,7 @@ step("G-053", "DPA calculée automatiquement depuis la DDR (+280 j)", dpaAuto ==
 // VAT
 const vatBtn = await b.evalP(`(() => { const btn=[...document.querySelectorAll('button')].find(x=>x.textContent.trim().startsWith('VAT 1')); if(btn){btn.click(); return 1;} return 0; })()`);
 await b.sleep(500);
-const vat1 = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='GO-Alpha')?.vatDoses?.some(d=>d.dose==='VAT 1')`);
+const vat1 = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.name==='GO-Alpha')?.vatDoses?.some(d=>d.dose==='VAT 1')`);
 step("G-063", "Calendrier VAT — VAT 1 cochée au dossier", vatBtn === 1 && vat1 === true, `clic=${vatBtn}, dossier=${vat1}`);
 const vatNext = await b.evalP(`document.body.innerText.includes('Prochaine dose : VAT 2')`);
 step("G-063b", "Prochaine dose VAT 2 affichée", vatNext);
@@ -142,14 +142,14 @@ await b.evalP(`(() => { const labels=[...document.querySelectorAll('label')].fin
 await b.sleep(400);
 await b.evalP(`(() => { const i=[...document.querySelectorAll('input')].find(x=>x.placeholder==='Nom du bébé'); if(i){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(i,'NOUVEAU-NE Alpha'); i.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return 0; })()`);
 await b.clickBtn("Créer le dossier"); await b.sleep(900);
-const baby = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='NOUVEAU-NE Alpha')`);
+const baby = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.name==='NOUVEAU-NE Alpha')`);
 step("G-159", "Dossier bébé créé LIÉ à la mère (linkedPatientId + childrenIds)", Boolean(baby) && baby?.linkedPatientId === (await b.getPat("GO-Alpha")).id, JSON.stringify({id: baby?.id, link: baby?.linkedPatientId?.slice(-6)}));
-const motherChildren = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='GO-Alpha')?.childrenIds?.length`);
+const motherChildren = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.name==='GO-Alpha')?.childrenIds?.length`);
 step("G-159b", "Mère référencée enfant(s)", motherChildren >= 1, String(motherChildren));
 // Gémellité : 2e bébé dans la même session
 await b.evalP(`(() => { const i=[...document.querySelectorAll('input')].find(x=>x.placeholder==='Nom du bébé'); if(i){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(i,'NOUVEAU-NE Alpha 2'); i.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return 0; })()`);
 await b.clickBtn("Créer le dossier"); await b.sleep(900);
-const twinsEarly = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).filter(p=>p.linkedPatientId === JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.name==='GO-Alpha')?.id).length`);
+const twinsEarly = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).filter(p=>p.linkedPatientId === JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.name==='GO-Alpha')?.id).length`);
 step("G-165", "Gémellité : 2 bébés liés à la même mère", twinsEarly === 2, String(twinsEarly));
 
 // ── §10 PF : catalogue contraceptifs prescriptible ──
@@ -191,7 +191,7 @@ step("G-097", "ECBU + bandette + bilirubine + Coombs en accès direct", ecbuDire
 // ── §7 Bloc opératoire ──
 await loginAs(b, "Dr Test Admin", "admin2024");
 await b.nav("/bloc"); await b.waitText("Bloc Opératoire", 8000); await b.sleep(600);
-step("G-176", "Page Bloc Opératoire rendue", await b.evalP(`location.pathname === '/bloc'`));
+step("G-176", "Page Bloc Opératoire rendue", await b.evalP(`location.pathname.endsWith('/bloc')`));
 // Hospitaliser une patiente dédiée puis enregistrer une intervention
 await admettre(b, "GO-Bloc", 33, 'gynecologie');
 await loginAs(b, "Dr Test Admin", "admin2024");
@@ -214,7 +214,7 @@ await b.setVal(`document.getElementById('bloc-cr')`, "Extraction facile, pertes 
 await b.evalP(`(() => { const cbs=[...document.querySelectorAll('input[type=checkbox]')].filter(c=>c.closest('div')?.parentElement?.className.includes('rounded-xl')); cbs.forEach(c=>{ if(!c.checked) c.click(); }); return cbs.length; })()`);
 await b.sleep(400);
 await b.clickBtn("Archiver"); await b.sleep(900);
-const opRecord = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.name==='GO-Bloc'); return JSON.stringify({ops: (p?.medicalRecords||[]).filter(r=>r.type==='operation').length, types: (p?.medicalRecords||[]).map(r=>r.type).join(',')}); })()`);
+const opRecord = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.name==='GO-Bloc'); return JSON.stringify({ops: (p?.medicalRecords||[]).filter(r=>r.type==='operation').length, types: (p?.medicalRecords||[]).map(r=>r.type).join(',')}); })()`);
 step("G-177", "Compte-rendu opératoire archivé (type 'operation')", opRecord.includes('"ops":1'), opRecord.slice(0,120));
 
 // ── §16 : Déclaration de décès ──

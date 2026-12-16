@@ -32,7 +32,7 @@ await payer(b, "HIS-Direct2");
 const direct2 = await b.getPat("HIS-Direct2");
 const directOrders = direct2 ? await b.getOrders(direct2.id) : [];
 const firstOrder = directOrders[0];
-await b.evalP(`(() => { const o=JSON.parse(localStorage.getItem('hospi_orders')); const x=o.find(od=>od.id===${JSON.stringify(firstOrder?.id)}); x.status='cancelled'; localStorage.setItem('hospi_orders', JSON.stringify(o)); return 1; })()`);
+await b.evalP(`(() => { const o=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')); const x=o.find(od=>od.id===${JSON.stringify(firstOrder?.id)}); x.status='cancelled'; localStorage.setItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders', JSON.stringify(o)); return 1; })()`);
 await createAccount(b, "Technicien Laboratoire", "HIS-Labo", "demo1234");
 await b.nav("/labo"); await b.waitText("Laboratoire", 8000); await b.sleep(600);
 await b.clickBtn("Saisir les résultats"); await b.sleep(600);
@@ -80,7 +80,7 @@ await b.evalP(`(() => { const cb=[...document.querySelectorAll('input[type=check
 await b.sleep(300);
 await b.clickBtn("Hospitaliser & poursuivre"); await b.sleep(1200);
 await b.nav("/reception"); await b.waitText("Admission Patient", 8000); await b.sleep(400);
-console.log("DBG hospitalisés:", await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).filter(p=>p.status==='hospitalized').map(p=>p.name).join(',') || 'AUCUN'`));
+console.log("DBG hospitalisés:", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).filter(p=>p.status==='hospitalized').map(p=>p.name).join(',') || 'AUCUN'`));
 const bedPatSet = await b.evalP(`(() => { const s=document.getElementById('bed-patient'); if(s && [...s.options].some(o=>o.value)){Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s, [...s.options].find(o=>o.value).value); s.dispatchEvent(new Event('change',{bubbles:true})); return 'SET';} return 'NO BED-PATIENT OPTIONS'; })()`);
 await b.evalP(`(() => { const s=document.getElementById('bed-target'); if(s && [...s.options].some(o=>o.value)){Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s, [...s.options].find(o=>o.value).value); s.dispatchEvent(new Event('change',{bubbles:true})); return 1;} return 0; })()`);
 await b.clickBtn("Affecter"); await b.sleep(600);
@@ -98,10 +98,10 @@ await b.clickBtn("Fusionner"); await b.sleep(500);
 await b.clickBtn("Fusionner définitivement"); await b.sleep(1000);
 // Vérifier : RDV rattaché, lit pointe vers A, bébé re-lié à A, B supprimé
 const mergeCheck = await b.evalP(`(() => {
-  const pats=JSON.parse(localStorage.getItem('hospi_patients'));
+  const pats=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients'));
   const A=pats.find(p=>p.id===${JSON.stringify(mergeA)});
-  const appts=JSON.parse(localStorage.getItem('hospi_appointments')).filter(a=>a.patientId===A.id).length;
-  const beds=JSON.parse(localStorage.getItem('hospi_beds')).filter(b=>b.patientId===A.id).length;
+  const appts=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'appointments')).filter(a=>a.patientId===A.id).length;
+  const beds=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'beds')).filter(b=>b.patientId===A.id).length;
   const baby=pats.find(p=>p.name==='BEBE MergeA');
   const orphan = pats.some(p=>p.linkedPatientId===${JSON.stringify(mergeB)});
   return JSON.stringify({appts, beds, babyLinkedToA: baby?.linkedPatientId===A.id, orphan});
@@ -123,14 +123,14 @@ await b.clickBtn("Annuler"); await b.sleep(300);
 await b.evalP(`window.prompt = () => 'maternel'; window.alert = () => {}; window.confirm = () => true; 'mocked'`);
 await b.clickBtn("Déclarer le décès"); await b.sleep(900);
 const decCheck = await b.evalP(`(() => {
-  const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.name==='HIS-Deces');
-  const orders=JSON.parse(localStorage.getItem('hospi_orders')).filter(o=>o.patientId===p.id).map(o=>o.status);
-  return JSON.stringify({status: p.status, orders, audit: JSON.parse(localStorage.getItem('hospi_audit')||'[]').some(a=>a.action==='décès')});
+  const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.name==='HIS-Deces');
+  const orders=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o=>o.patientId===p.id).map(o=>o.status);
+  return JSON.stringify({status: p.status, orders, audit: JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'audit')||'[]').some(a=>a.action==='décès')});
 })()`);
 step("HIS-4", "Décès → statut deceased + ordres pending annulés + entrée piste d'audit", decCheck.includes('"status":"deceased"') && !decCheck.includes('"pending"') && decCheck.includes('"audit":true'), decCheck.slice(0, 120));
 
 // ── 5. Piste d'audit : paiements et remboursements journalisés ──
-const auditCount = await b.evalP(`JSON.parse(localStorage.getItem('hospi_audit')||'[]').map(a=>a.action).join(',')`);
+const auditCount = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'audit')||'[]').map(a=>a.action).join(',')`);
 step("HIS-5", "Piste d'audit : paiement + remboursement + décès + fusion journalisés", auditCount.includes('paiement') && auditCount.includes('remboursement') && auditCount.includes('décès') && auditCount.includes('fusion'), auditCount.slice(0, 100));
 
 // ── 6. Dictée pharmacie : prix catalogue (plus 0 FG) ──
@@ -200,7 +200,7 @@ await b.evalP(`(() => { const li=[...document.querySelectorAll('li')].find(l=>l.
 await b.sleep(600);
 await b.evalP(`(() => { [...document.querySelectorAll('label')].filter(l=>l.querySelector('input[type=checkbox]')).forEach(l=>l.querySelector('input').click()); return 1; })()`);
 await b.clickBtn("Valider le règlement"); await b.sleep(1000);
-console.log("DBG ordres Lab2:", await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o=>o.type==='lab').map(o=>o.status+':'+o.patientId.slice(-6)).join(', ')`));
+console.log("DBG ordres Lab2:", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o=>o.type==='lab').map(o=>o.status+':'+o.patientId.slice(-6)).join(', ')`));
 await loginAs(b, "HIS-Labo", "demo1234");
 await b.nav("/labo"); await b.sleep(700);
 console.log("DBG file labo:", await b.evalP(`(() => { const btn=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Saisir les résultats'); return btn ? 'BON VISIBLE' : 'FILE VIDE'; })()`));
@@ -222,12 +222,12 @@ await b.clickBtn("Signer & Transmettre"); await b.sleep(900);
 // lu qu'au montage du provider — on réécrit localStorage puis on recharge la page
 // (pushState ne remonte pas le state, un reload est nécessaire).
 await b.evalP(`(() => {
-  const st = JSON.parse(localStorage.getItem('hospi_pharmacyStock') || '[]');
+  const st = JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock') || '[]');
   const past = new Date(Date.now() - 10*86400000).toISOString().slice(0,10);
   const soon = new Date(Date.now() + 12*86400000).toISOString().slice(0,10);
   st.push({ id:'STK-TEST-EXP', name:'Sérum antitétanique (test)', quantity:5, unit:'flacons', threshold:2, expiry: past });
   st.push({ id:'STK-TEST-SOON', name:'Ocytocine 10 UI (test)', quantity:8, unit:'ampoules', threshold:3, expiry: soon });
-  localStorage.setItem('hospi_pharmacyStock', JSON.stringify(st));
+  localStorage.setItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock', JSON.stringify(st));
   setTimeout(() => location.reload(), 0);
   return 1;
 })()`);

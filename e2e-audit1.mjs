@@ -78,10 +78,10 @@ const clickAlert = async (label) => {
   while (dialogs.length === 0 && Date.now() - s < 5000) await sleep(200);
   while (dialogs.length) { dialogs.shift(); try { await S("Page.handleJavaScriptDialog", { accept: true }); } catch {} }
 };
-const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) a.click(); else location.href = ${JSON.stringify(href)}; return 1; })()`);
+const nav = (href) => evalP(`(() => { const seg = location.pathname.split('/'); const base = (location.pathname.startsWith('/c/') && seg[2]) ? '/c/' + seg[2] : ''; location.href = base + ${JSON.stringify(href)}; return 1; })()`);
 const waitText = async (label, ms = 8000) => { const s = Date.now(); while (Date.now() - s < ms) { if (await evalP(`document.body.innerText.includes(${JSON.stringify(label)})`).catch(() => false)) return true; await sleep(250); } return false; };
-const getPat = (name) => evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === ${JSON.stringify(name)})`);
-const ordresOf = (pid) => evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.patientId === ${JSON.stringify(pid)})`);
+const getPat = (name) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === ${JSON.stringify(name)})`);
+const ordresOf = (pid) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o => o.patientId === ${JSON.stringify(pid)})`);
 
 await sleep(1500);
 
@@ -97,7 +97,10 @@ async function wizardSetup(adminName, adminPwd = "secret123", hospitalName = "Cl
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, adminName);
   await setVal(`document.querySelector('input[type=password]')`, adminPwd);
   await clickBtn("Continuer"); await sleep(1200);
-  await clickBtn("Lancer Hospitalis"); await sleep(3000);
+  await clickBtn("Lancer Hospitalis"); await sleep(1200);
+  // Multi-établissements : écran lien dédié → Entrer = reload vers /c/<slug>
+  await waitText("Votre lien dédié", 8000);
+  await clickBtn("Entrer dans"); await sleep(2500);
 }
 async function createAccountByRole(roleLabel, name, pwd = "secret123", service = null) {
   await clickBtn("Déconnexion"); await waitText("Créer un compte", 8000); await sleep(500);
@@ -122,7 +125,7 @@ async function loginAs(name, pwd = "secret123") {
 
 // ── Setup + inscription ──
 await wizardSetup("Dr Alpha Bah");
-step("setup-inscription", await evalP(`location.pathname === "/"`), "wizard + auto-login");
+step("setup-inscription", await evalP(`location.pathname === "/" || (location.pathname.startsWith("/c/") && location.pathname.split("/").filter(Boolean).length <= 2)`), "wizard + auto-login");
 
 // Admettre un patient test en un appel (formulaire réception)
 async function admettre(nom, age, modeExam = false, exams = []) {
@@ -149,6 +152,10 @@ async function payer(nom, { tout = true } = {}) {
 
 // ═══ T3 : accès direct (enregistrement → caisse → labo → clôture auto) ═══
 await admettre("Mamadou Keïta", 52, true, ["Goutte épaisse", "NFS"]);
+console.log("DBG pathname:", await evalP(`location.pathname`));
+console.log("DBG body:", await evalP(`document.body.innerText.replace(/\s+/g,' ').slice(0, 200)`));
+console.log("DBG patients keys:", await evalP(`JSON.stringify(Object.keys(localStorage).filter(k => k.includes('patients')))`));
+console.log("DBG patients count:", await evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients') || '[]').length`));
 const t3pat = await getPat("Mamadou Keïta");
 const t3ordres = t3pat ? await ordresOf(t3pat.id) : [];
 step("T3-enregistrement",

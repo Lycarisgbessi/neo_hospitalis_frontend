@@ -73,9 +73,9 @@ const clickAlert = async (label) => {
   while (dialogs.length === 0 && Date.now() - s < 4000) await sleep(200);
   while (dialogs.length) { dialogs.shift(); try { await S("Page.handleJavaScriptDialog", { accept: true }); } catch {} }
 };
-const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) a.click(); else location.href = ${JSON.stringify(href)}; return 1; })()`);
+const nav = (href) => evalP(`(() => { const seg = location.pathname.split('/'); const base = (location.pathname.startsWith('/c/') && seg[2]) ? '/c/' + seg[2] : ''; location.href = base + ${JSON.stringify(href)}; return 1; })()`);
 const waitText = async (label, ms = 8000) => { const s = Date.now(); while (Date.now() - s < ms) { if (await evalP(`document.body.innerText.includes(${JSON.stringify(label)})`).catch(() => false)) return true; await sleep(250); } return false; };
-const getPat = (name) => evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === ${JSON.stringify(name)})`);
+const getPat = (name) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === ${JSON.stringify(name)})`);
 const selCard = (nom) => evalP(`(() => { const c = [...document.querySelectorAll('div')].find(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)})); if (c) { c.click(); return 1; } return 0; })()`);
 const cardVisible = (nom) => evalP(`[...document.querySelectorAll('div')].some(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)}))`);
 const logout = async () => { await clickBtn("Déconnexion"); await waitText("Portail de Connexion", 6000); await sleep(400); };
@@ -118,7 +118,10 @@ async function wizardSetup(adminName, adminPwd = "secret123", hospitalName = "Cl
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, adminName);
   await setVal(`document.querySelector('input[type=password]')`, adminPwd);
   await clickBtn("Continuer"); await sleep(1200);
-  await clickBtn("Lancer Hospitalis"); await sleep(3000);
+  await clickBtn("Lancer Hospitalis"); await sleep(1200);
+  // Multi-établissements : écran lien dédié → Entrer = reload vers /c/<slug>
+  await waitText("Votre lien dédié", 8000);
+  await clickBtn("Entrer dans"); await sleep(2500);
 }
 async function createAccountByRole(roleLabel, name, pwd = "secret123", service = null) {
   await clickBtn("Déconnexion"); await waitText("Créer un compte", 8000); await sleep(1200);
@@ -142,21 +145,23 @@ async function loginAs(name, pwd = "secret123") {
 }
 
 await wizardSetup("Dr Admin", "secret123", "Polyclinique Test", true);
-step("P1-setup-polyclinique", await evalP(`location.pathname === "/"`), "wizard + auto-login");
+step("P1-setup-polyclinique", await evalP(`location.pathname === "/" || (location.pathname.startsWith("/c/") && location.pathname.split("/").filter(Boolean).length <= 2)`), "wizard + auto-login");
 
 // ═══ P2 : comptes par rôle ═══
 await createAccountByRole("Réceptionniste", "Aïcha Réception");
-const users1 = await evalP(`JSON.parse(localStorage.getItem('hospi_users')).length`);
+const users1 = await evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'users')).length`);
 step("P2a-compte-receptionniste", users1 >= 2 && (await evalP(`document.body.innerText.includes('Aïcha')`)), `users=${users1} (admin + Aïcha attendus)`);
 
 // Nav réceptionniste : Réception + Dashboard UNIQUEMENT
 const navRecep = await evalP(`[...document.querySelectorAll('aside nav a')].map(a => a.getAttribute('href'))`);
-step("P2b-nav-receptionniste", JSON.stringify(navRecep) === JSON.stringify(["/reception", "/"]), navRecep.join(","));
+// Multi-établissements : les href portent le préfixe /c/<slug> — comparer les suffixes
+step("P2b-nav-receptionniste", JSON.stringify(navRecep.map(h => h.replace(/^\/c\/[^/]+/, "") || "/")) === JSON.stringify(["/reception", "/"]), navRecep.join(","));
 
 // ═══ P3 : RBAC — réceptionniste bloqué sur /doctor ═══
-await evalP(`location.href = '/doctor'`); await sleep(1200);
+await nav("/doctor"); await sleep(1200);
 const rbacRedirect = await evalP(`location.pathname`);
-step("P3-rbac-blocage-doctor", rbacRedirect === "/", `redirigé vers ${rbacRedirect}`);
+// Multi-établissements : la redirection RBAC reste dans l'établissement (/c/<slug>)
+step("P3-rbac-blocage-doctor", rbacRedirect === "/" || (rbacRedirect.startsWith("/c/") && rbacRedirect.split("/").filter(Boolean).length <= 2), `redirigé vers ${rbacRedirect}`);
 
 // ═══ P4 : admission par la réceptionniste (gynéco + triage urgence) ═══
 await nav("/reception"); await waitText("Admission Patient");
@@ -177,7 +182,7 @@ await logout();
 // ═══ P5 : caissier encaisse la consultation gynéco ═══
 await createAccountByRole("Caissier", "Moussa Caisse");
 const navCaissier = await evalP(`[...document.querySelectorAll('aside nav a')].map(a => a.getAttribute('href'))`);
-step("P5a-nav-caissier", JSON.stringify(navCaissier) === JSON.stringify(["/caisse", "/"]), navCaissier.join(","));
+step("P5a-nav-caissier", JSON.stringify(navCaissier.map(h => h.replace(/^\/c\/[^/]+/, "") || "/")) === JSON.stringify(["/caisse", "/"]), navCaissier.join(","));
 await nav("/caisse"); await waitText("Facturations en Attente");
 await evalP(`(() => { const li = [...document.querySelectorAll('li')].find(l => l.textContent.includes('Kadiatou')); if (li) li.click(); return 1; })()`);
 await sleep(700);
@@ -191,7 +196,7 @@ await logout();
 // ═══ P6 : Dr Kaba (médecine, service GYNÉCOLOGIE) ═══
 await createAccountByRole("Médecin", "Dr Kaba", "secret123", "gynecologie");
 const navKaba = await evalP(`[...document.querySelectorAll('aside nav a')].map(a => a.getAttribute('href'))`);
-step("P6a-nav-medecin-gyneco", navKaba.includes("/gyneco") && navKaba.includes("/doctor"), navKaba.join(","));
+step("P6a-nav-medecin-gyneco", navKaba.some(h => h.endsWith("/gyneco")) && navKaba.some(h => h.endsWith("/doctor")), navKaba.join(","));
 // File gynéco : Kadiatou visible, urgence en tête
 await nav("/gyneco"); await waitText("File Gynécologie"); await sleep(700);
 const kadVisible = await cardVisible("Kadiatou Bah");
@@ -212,7 +217,7 @@ await sleep(200);
 await clickBtn("Valider & Enregistrer"); await sleep(800);
 await cloturerGueri(); await sleep(300);
 const kad3 = await getPat("Kadiatou Bah");
-const ordresKad = kad3 ? await evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.patientId === ${JSON.stringify(kad3.id)})`) : [];
+const ordresKad = kad3 ? await evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o => o.patientId === ${JSON.stringify(kad3.id)})`) : [];
 step("P6d-consultation-clôturée", kad3?.status === "treated" && ordresKad.some(o => o.type === "lab" && o.fee === 100000), `${kad3?.status}, ordres=${ordresKad.length}`);
 await logout();
 
@@ -250,7 +255,7 @@ await logout();
 // ═══ P9 : comptable — nav W2 (supervision caisse) ═══
 await createAccountByRole("Comptable", "Fatou Compta");
 const navCompta = await evalP(`[...document.querySelectorAll('aside nav a')].map(a => a.getAttribute('href'))`);
-step("P9-W2-nav-comptable", navCompta.includes("/caisse") && navCompta.includes("/finance"), navCompta.join(","));
+step("P9-W2-nav-comptable", navCompta.some(h => h.endsWith("/caisse")) && navCompta.some(h => h.endsWith("/finance")), navCompta.join(","));
 await nav("/caisse"); await sleep(800);
 step("P9b-acces-caisse-ok", await evalP(`document.body.innerText.includes('Caisse Centrale')`), "comptable accède à /caisse");
 

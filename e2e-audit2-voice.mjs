@@ -108,8 +108,8 @@ const clickBtn = (label) => evalP(`(() => { const b = [...document.querySelector
 const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) a.click(); else location.href = ${JSON.stringify(href)}; return 1; })()`);
 const waitText = async (label, ms = 8000) => { const s = Date.now(); while (Date.now() - s < ms) { if (await evalP(`document.body.innerText.includes(${JSON.stringify(label)})`).catch(() => false)) return true; await sleep(250); } return false; };
 const selCard = (nom) => evalP(`(() => { const c = [...document.querySelectorAll('div')].find(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)})); if (c) c.click(); return 1; })()`);
-const getPat = (name) => evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === ${JSON.stringify(name)})`);
-const ordresOf = (pid) => evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.patientId === ${JSON.stringify(pid)})`);
+const getPat = (name) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === ${JSON.stringify(name)})`);
+const ordresOf = (pid) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o => o.patientId === ${JSON.stringify(pid)})`);
 
 await S("Runtime.enable"); await S("Page.enable");
 if (!REAL) await S("Fetch.enable", { patterns: [{ urlPattern: "*openrouter*", requestStage: "Request" }] });
@@ -216,7 +216,7 @@ step("V1-ordres-crees", ordresIb.filter(o => o.id !== "ORD-001" && o.status === 
 // ═══ V2 : transmission intégrale — la clôture enregistre TOUT ═══
 await clickBtn("Transférer & Clôturer"); await sleep(1200);
 const ib2 = await getPat("Ibrahima Diallo");
-const consIb = await evalP(`JSON.parse(localStorage.getItem('hospi_consultations')).filter(c => c.patientId === ${JSON.stringify(ib2.id)})`);
+const consIb = await evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'consultations')).filter(c => c.patientId === ${JSON.stringify(ib2.id)})`);
 const c0 = consIb[0] || {};
 step("V2-statut-transfert", ib2.status === "waiting_payment" && ib2.targetService === "cardiologie" && ib2.consultationFeePaid === false, `${ib2.status}/${ib2.targetService}`);
 step("V2-transmission-consultation",

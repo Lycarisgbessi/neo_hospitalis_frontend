@@ -23,7 +23,7 @@ step("SC-111", "File médecin — patients payés", fileNames.some(t => t.includ
 
 // SC-114 : badge « en consultation » (#6) à la sélection
 await b.selCard("TEST-Alpha"); await b.sleep(700);
-const badge6 = await b.evalP(`(() => { const pat=JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='TEST-Alpha'); return pat.status; })()`);
+const badge6 = await b.evalP(`(() => { const pat=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.name==='TEST-Alpha'); return pat.status; })()`);
 step("SC-114", "Badge « en consultation » au dossier (#6)", badge6 === 'consultation', badge6);
 
 // SC-118 : IMC auto (80 kg / 175 cm) — les vitals vivent dans « Examen Clinique »
@@ -97,7 +97,7 @@ await b.clickBtn("Annuler"); await b.sleep(400);
 await b.clickBtn("Bon Biologie"); await b.sleep(600);
 await b.evalP(`(() => { const l=[...document.querySelectorAll('label')].find(x=>x.textContent.trim()==='NFS'); if(l)l.querySelector('input').click(); return 1; })()`);
 await b.clickBtn("Valider & Enregistrer"); await b.sleep(800);
-const deltaActive = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).filter(p=>p.name==='TEST-Delta').find(p=>p.status!=='treated') || JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='TEST-Delta')`);
+const deltaActive = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).filter(p=>p.name==='TEST-Delta').find(p=>p.status!=='treated') || JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.name==='TEST-Delta')`);
 const deltaLab = (await b.getOrders(deltaActive.id)).filter(o => o.type === 'lab' && o.status === 'pending');
 step("SC-135", "Bon biologie 100 000 FG créé", deltaLab.length === 1 && deltaLab[0].fee === 100000, JSON.stringify(deltaLab.map(o=>o.fee)));
 
@@ -113,7 +113,7 @@ await b.evalP(`(() => { const btns=[...document.querySelectorAll('button')].filt
 await b.sleep(700);
 const deltaAll = await b.getOrders(deltaActive.id);
 const cancelled = deltaAll.find(o => o.status === 'cancelled');
-const deltaFresh = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.id===${JSON.stringify(deltaActive ? deltaActive.id : '')})`);
+const deltaFresh = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.id===${JSON.stringify(deltaActive ? deltaActive.id : '')})`);
 const cancelRecord = ((deltaFresh && deltaFresh.medicalRecords) || []).some(r => r.type === 'annulation');
 step("SC-139", "Annulation → cancelled + entrée « Annulation » au dossier", Boolean(cancelled) && cancelRecord, `${cancelled ? cancelled.type : 'aucun'}`);
 
@@ -198,7 +198,7 @@ beds = (await b.LSJSON('hospi_beds')) || [];
 step("SC-152", "Sortie → treated + séjour archivé + lit libéré", hospAfter?.status === 'treated' && (hospAfter.medicalRecords || []).some(r => r.type === 'hospitalisation') && !beds.some(x => x.status === 'occupied'), `clic=${dischargeBtn}, statut=${hospAfter?.status}, litsOccupés=${beds.filter(x=>x.status==='occupied').length}`);
 
 // SC-154 : types de lits
-const bedTypes = await b.evalP(`JSON.parse(localStorage.getItem('hospi_beds')).map(x=>x.type).join(',')`);
+const bedTypes = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'beds')).map(x=>x.type).join(',')`);
 step("SC-154", "4 types de lits", ['lit_standard','lit_gyneco','lit_pediatrie','lit_reanimation'].every(t => bedTypes.includes(t)), bedTypes);
 
 // SC-157 : export PDF

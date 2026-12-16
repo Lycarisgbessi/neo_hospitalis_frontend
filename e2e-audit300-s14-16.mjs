@@ -23,7 +23,7 @@ step("SC-260", "Schéma v2", await b.evalP(`localStorage.getItem('hospi_schemaVe
 // SC-259 : persistance totale après reload
 await b.evalP(`location.reload()`);
 await b.sleep(1800);
-const persistOk = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).some(p=>p.name==='TEST-Persist')`) && await b.evalP(`JSON.parse(localStorage.getItem('hospi_consultations')).length > 0`);
+const persistOk = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).some(p=>p.name==='TEST-Persist')`) && await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'consultations')).length > 0`);
 step("SC-259", "Persistance totale après F5", persistOk);
 
 // SC-261 : export sauvegarde
@@ -55,7 +55,7 @@ for (let i = 1; i <= 25; i++) {
   await admettre(b, "TEST-Volume" + i, 30 + (i % 40), 'general');
 }
 const createMs = Date.now() - t0;
-const patients25 = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).filter(p=>p.name.startsWith('TEST-Volume')).length`);
+const patients25 = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).filter(p=>p.name.startsWith('TEST-Volume')).length`);
 step("SC-269", "25 admissions créées (volume, < 120 s runner)", patients25 === 25 && createMs < 120000, `${patients25} en ${Math.round(createMs/1000)}s`);
 // recherche sur volume
 await b.nav("/"); await b.sleep(600);
@@ -116,18 +116,18 @@ step("SC-293", "prefers-reduced-motion respecté (règle CSS)", reducedMotion);
 // ═══ SECTION 16 — RÉSILIENCE ═══
 // SC-296 : route inconnue
 await b.nav("/nimporte-quoi"); await b.sleep(700);
-const unknownRoute = await b.evalP(`location.pathname === '/nimporte-quoi' && document.body.innerText.length > 0`);
+const unknownRoute = await b.evalP(`location.pathname.includes('nimporte') && document.body.innerText.length > 0`);
 step("SC-296", "Route inconnue → pas d'écran blanc (contenu rendu)", unknownRoute, await b.evalP(`document.body.innerText.slice(0,60)`));
 
 // SC-298 : fuseau — jour UTC+0
-const dayOk = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.name==='TEST-Persist'); return new Date(p.arrivalTime).toISOString().slice(0,10) === new Date().toISOString().slice(0,10); })()`);
+const dayOk = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.name==='TEST-Persist'); return new Date(p.arrivalTime).toISOString().slice(0,10) === new Date().toISOString().slice(0,10); })()`);
 step("SC-298", "Jour calculé UTC (Guinée UTC+0)", dayOk);
 
 // SC-300 : enchaînement rapide 5 admissions
 const tRapid = Date.now();
 for (let i = 1; i <= 5; i++) await admettre(b, "TEST-Rapid" + i, 20 + i, 'general');
 const rapidMs = Date.now() - tRapid;
-const rapidOk = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')).filter(p=>p.name.startsWith('TEST-Rapid')).length`);
+const rapidOk = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).filter(p=>p.name.startsWith('TEST-Rapid')).length`);
 step("SC-300", "Enchaînement rapide 5 admissions sans perte", rapidOk === 5, `${rapidOk}/5 en ${Math.round(rapidMs/1000)}s`);
 
 // SC-295 : ErrorBoundary — structure présente dans l'arbre React (main.tsx)
@@ -140,8 +140,8 @@ await b.evalP(`(() => { const btn=[...document.querySelectorAll('button')].find(
 await b.sleep(400);
 await b.clickBtn("Oui, tout effacer"); await b.sleep(1200);
 const resetOk = await b.evalP(`location.pathname === '/setup' || document.body.innerText.includes('Configurer mon')`);
-step("SC-268", "Réinitialisation → retour au wizard", resetOk, await b.evalP(`location.pathname`));
-const resetPatients = await b.evalP(`JSON.parse(localStorage.getItem('hospi_patients')||'[]').length`);
+step("SC-268", "Réinitialisation → retour au wizard (établissement)", resetOk, await b.evalP(`location.pathname`));
+const resetPatients = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')||'[]').length`);
 step("SC-269c", "Reset → données d'usine (nos 25+ patients purgés)", resetPatients < 5, `${resetPatients} patients restants (démo)`);
 
 bilan();

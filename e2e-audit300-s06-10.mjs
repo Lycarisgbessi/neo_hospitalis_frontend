@@ -34,7 +34,7 @@ await createOrder("TEST-Lab", 'lab', async () => {
   await b.evalP(`(() => { const l=[...document.querySelectorAll('label')].find(x=>x.textContent.trim()==='NFS'); if(l)l.querySelector('input').click(); return 1; })()`);
   await b.evalP(`(() => { const l=[...document.querySelectorAll('label')].find(x=>x.textContent.trim()==='CRP'); if(l)l.querySelector('input').click(); return 1; })()`);
 });
-console.log("DBG ordres Lab:", await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).map(o=>o.type+':'+o.status+':'+o.patientId.slice(-6)).join(', ') || 'AUCUN'`));
+console.log("DBG ordres Lab:", await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).map(o=>o.type+':'+o.status+':'+o.patientId.slice(-6)).join(', ') || 'AUCUN'`));
 await createOrder("TEST-Imag", 'imagerie', async () => {
   await b.evalP(`(() => { const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='Échographie')); Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(s,'Échographie'); s.dispatchEvent(new Event('change',{bubbles:true})); return 1; })()`);
 });
@@ -60,7 +60,7 @@ for (let i = 0; i < 4; i++) {
   await b.sleep(250);
   await b.clickBtn("Valider le règlement"); await b.sleep(1000);
 }
-const paidOrders = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o=>o.status==='paid').length`);
+const paidOrders = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o=>o.status==='paid').length`);
 step("SC-pre", "4 ordres payés (lab, imagerie, pharmacie, soins)", paidOrders === 4, `${paidOrders}/4`);
 
 // ═══ SECTION 7 — LABORATOIRE ═══
@@ -76,9 +76,9 @@ await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder 
 await b.evalP(`(() => { const rows=[...document.querySelectorAll('input')].filter(i => i.placeholder === 'Valeur'); if(rows[1]){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(rows[1],'Négative'); rows[1].dispatchEvent(new Event('input',{bubbles:true}));} return 1; })()`);
 await b.sleep(250);
 await b.clickBtn("Signer & Transmettre"); await b.sleep(1100);
-const labCompleted = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='lab' && o.status==='completed')`);
+const labCompleted = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='lab' && o.status==='completed')`);
 step("SC-191", "Signature → ordre completed", Boolean(labCompleted));
-const labRecord = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='lab' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='lab_result'); })()`);
+const labRecord = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='lab' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='lab_result'); })()`);
 step("SC-192", "lab_result archivé au dossier (ISO 15189)", labRecord);
 // Deuxième bon (CRP resté en payé ? non — le même bon contient NFS+CRP ; vérifier la file purgée)
 const labQueueAfter = await b.evalP(`(() => { return [...document.querySelectorAll('button')].some(x=>x.textContent.trim()==='Saisir les résultats') ? 'ENCORE' : 'PURGÉE'; })()`);
@@ -91,16 +91,16 @@ step("SC-197", "File imagerie — bons payés", await b.evalP(`document.body.inn
 await b.clickBtn("Rédiger le CR"); await b.sleep(700);
 // Les modalités vivent dans la prescription du médecin (RX/Écho/TDM/IRM) — vérifier
 // le détail de l'ordre + les champs du CR (titre + conclusion)
-const modalityInOrder = await b.evalP(`(() => { const o=JSON.parse(localStorage.getItem('hospi_orders')).find(x=>x.type==='imagerie'); return o ? o.details.includes('Échographie') : false; })()`);
+const modalityInOrder = await b.evalP(`(() => { const o=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(x=>x.type==='imagerie'); return o ? o.details.includes('Échographie') : false; })()`);
 step("SC-198", "Modalité imagerie enregistrée (Échographie) + champs CR", modalityInOrder, `ordre détail contient la modalité: ${modalityInOrder}`);
 await b.evalP(`(() => { const t=[...document.querySelectorAll('textarea')].find(x=>x.placeholder && x.placeholder.toLowerCase().includes('conclusion')); if(t){Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(t,'Compte-rendu échographique : foie normal, vésicule saine.'); t.dispatchEvent(new Event('input',{bubbles:true})); return 1;} const t2=[...document.querySelectorAll('textarea')]; const ta=t2[t2.length-1]; if(ta){Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(ta,'Compte-rendu échographique : foie normal.'); ta.dispatchEvent(new Event('input',{bubbles:true})); return 2;} return 0; })()`);
 // Refonte flux : le titre est AUTOMATIQUE depuis la prescription (div non éditable) — le setter Input ne s'applique que si le champ reste éditable
 await b.evalP(`(() => { const i=document.getElementById('f-imageriepage-279'); if(i && i.tagName === 'INPUT'){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(i,'Échographie abdominale'); i.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return i ? 'AUTO-TITLE' : 0; })()`);
 await b.sleep(300);
 await b.clickBtn("Signer le CR & Transmettre"); await b.sleep(1100);
-const imgCompleted = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='imagerie' && o.status==='completed')`);
+const imgCompleted = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='imagerie' && o.status==='completed')`);
 step("SC-201", "CR signé → ordre completed", Boolean(imgCompleted));
-const imgRecord = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='imagerie' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='imagerie_result'); })()`);
+const imgRecord = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='imagerie' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='imagerie_result'); })()`);
 step("SC-200", "imagerie_result archivé au dossier", imgRecord);
 
 // ═══ SECTION 9 — PHARMACIE ═══
@@ -109,22 +109,22 @@ await b.nav("/pharmacie"); await b.waitText("Pharmacie", 8000); await b.sleep(70
 step("SC-205", "File pharmacie — ordonnances payées", await b.evalP(`document.body.innerText.includes("Traiter l'ordonnance")`));
 const valorization = await b.evalP(`(() => { const txt=document.body.innerText; const m=txt.match(/Valorisation[^\\d]*(\\d[\\d\\s,.]*)/); return m ? m[1].trim() : 'NF'; })()`);
 step("SC-209", "Valorisation du stock affichée", valorization !== 'NF', valorization);
-const stockBefore = await b.evalP(`(() => { const item=JSON.parse(localStorage.getItem('hospi_pharmacyStock')).find(x=>x.name.includes('SRO')); return item ? item.quantity : 'NF'; })()`);
+const stockBefore = await b.evalP(`(() => { const item=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock')).find(x=>x.name.includes('SRO')); return item ? item.quantity : 'NF'; })()`);
 await b.clickBtn("Traiter l'ordonnance"); await b.sleep(700);
 // Saisir la consommation du SRO
 const consInput = await b.evalP(`(() => { const rows=[...document.querySelectorAll('div')].filter(d=>d.textContent.includes('SRO') && d.querySelector('input[type=number]')); const inp=(rows[rows.length-1]||rows[0])?.querySelector('input[type=number]'); if(inp){Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(inp,'1'); inp.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return 0; })()`);
 await b.sleep(300);
 await b.clickBtn("Confirmer la délivrance"); await b.sleep(1000);
-const stockAfter = await b.evalP(`(() => { const item=JSON.parse(localStorage.getItem('hospi_pharmacyStock')).find(x=>x.name.includes('SRO')); return item ? item.quantity : 'NF'; })()`);
-const stockAll = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pharmacyStock')).map(x=>x.name+':'+x.quantity).join(', ')`);
+const stockAfter = await b.evalP(`(() => { const item=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock')).find(x=>x.name.includes('SRO')); return item ? item.quantity : 'NF'; })()`);
+const stockAll = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock')).map(x=>x.name+':'+x.quantity).join(', ')`);
 step("SC-207", "Délivrance → stock décrémenté (SRO -1)", Number(stockAfter) === Number(stockBefore) - 1, `${stockBefore} → ${stockAfter} (saisie=${consInput}) | stock: ${stockAll.slice(0,100)}`);
-const dispensation = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='pharmacy' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='dispensation'); })()`);
+const dispensation = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='pharmacy' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='dispensation'); })()`);
 step("SC-206", "Dispensation archivée au dossier", dispensation);
-const pharmCompleted = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='pharmacy' && o.status==='completed')`);
+const pharmCompleted = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='pharmacy' && o.status==='completed')`);
 step("SC-205b", "Ordre pharmacie completed", Boolean(pharmCompleted));
-const stockSize = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pharmacyStock')).length`);
+const stockSize = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pharmacyStock')).length`);
 // GO/HIS : stock maternité (Vitamine K, Ocytocine ×2, MgSO4) → 11 articles
-step("SC-217", "Stock par défaut (11 articles, dont lots maternité + FEFO)", stockSize === 11, String(stockSize));
+step("SC-217", "Stock par défaut (12 articles, dont lots maternité + FEFO)", stockSize === 12, String(stockSize));
 
 // ═══ SECTION 10 — SOINS INFIRMIERS ═══
 await createAccount(b, "Infirmier", "TEST-InfS", "demo1234");
@@ -134,9 +134,9 @@ step("SC-219", "File soins — actes payés visibles", await b.evalP(`document.b
 await b.clickBtn("Valider l'acte"); await b.sleep(700);
 await b.evalP(`(() => { const t=[...document.querySelectorAll('textarea')].find(x=>x.placeholder.includes('Soin bien supporté')); if(t){Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(t,'Soin réalisé sans incident.'); t.dispatchEvent(new Event('input',{bubbles:true})); return 1;} return 0; })()`);
 await b.clickBtn("Valider et Clôturer"); await b.sleep(1000);
-const soinCompleted = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='nursing' && o.status==='completed')`);
+const soinCompleted = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='nursing' && o.status==='completed')`);
 step("SC-220", "Soin validé → completed", Boolean(soinCompleted));
-const soinRecord = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem('hospi_orders')).find(o=>o.type==='nursing' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='soin_infirmier'); })()`);
+const soinRecord = await b.evalP(`(() => { const order=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).find(o=>o.type==='nursing' && o.status==='completed'); if(!order) return false; const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.id===order.patientId); return p && (p.medicalRecords||[]).some(r=>r.type==='soin_infirmier'); })()`);
 step("SC-221", "soin_infirmier archivé au dossier", soinRecord);
 
 // ═══ SECTION 6 — DICTÉE & IA ═══

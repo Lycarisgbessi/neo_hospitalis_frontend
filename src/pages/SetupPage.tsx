@@ -130,7 +130,7 @@ function ProgressRing({ step, total }: { step: number; total: number }) {
 }
 
 export default function SetupPage() {
-  const { setSetup, setArchitectureMode, activeModules, setActiveModules, registerUser, setHospitalProfile } = useApp();
+  const { createTenant, tenantSlug } = useApp();
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
@@ -149,12 +149,13 @@ export default function SetupPage() {
 
   // Le wizard démarre d'un plateau vierge : la composition est un choix délibéré
   // (les presets « L'essentiel » / « Tout activer » offrent les raccourcis).
-  useEffect(() => {
-    setActiveModules({ cardiologie: false, gynecologie: false, pediatrie: false, chirurgie: false, pharmacie: false, laboratoire: false, imagerie: false, bloc: false });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // État LOCAL — hors établissement, le contexte n'est pas scopé.
+  const [wizardModules, setWizardModules] = useState<Record<ModuleType, boolean>>({
+    cardiologie: false, gynecologie: false, pediatrie: false, chirurgie: false,
+    pharmacie: false, laboratoire: false, imagerie: false, bloc: false,
+  });
 
-  const specialtiesOn = MEDICAL_SPECIALTIES.filter(id => activeModules[id]).length;
+  const specialtiesOn = MEDICAL_SPECIALTIES.filter(id => wizardModules[id]).length;
 
   const go = (next: number) => { setDir(next > step ? 1 : -1); setStep(next); };
   const kick = () => { setShake(true); window.setTimeout(() => setShake(false), 500); };
@@ -190,51 +191,60 @@ export default function SetupPage() {
   // Contrainte d'architecture : en mode Clinique, au plus 2 spécialités
   // médicales actives. Les plateaux techniques ne comptent pas dans la limite.
   const toggleModule = (id: ModuleType) => {
-    if (mode === 'clinic' && MEDICAL_SPECIALTIES.includes(id) && !activeModules[id] && specialtiesOn >= MAX_SPECIALTIES_CLINIC) {
+    if (mode === 'clinic' && MEDICAL_SPECIALTIES.includes(id) && !wizardModules[id] && specialtiesOn >= MAX_SPECIALTIES_CLINIC) {
       setModuleError(`Mode Clinique : ${MAX_SPECIALTIES_CLINIC} spécialités médicales maximum. Pour en activer davantage, revenez à l'étape 1 et choisissez Polyclinique.`);
       kick();
       return;
     }
     setModuleError('');
-    setActiveModules({ ...activeModules, [id]: !activeModules[id] });
+    setWizardModules({ ...wizardModules, [id]: !wizardModules[id] });
   };
 
   const setModulesPreset = (preset: 'essentiel' | 'tout') => {
     setModuleError('');
     if (preset === 'essentiel') {
       // 2 spécialités (limite Clinique respectée) + plateaux techniques de base
-      setActiveModules({
+      setWizardModules({
         cardiologie: false, gynecologie: true, pediatrie: true, chirurgie: false,
         pharmacie: true, laboratoire: true, imagerie: true, bloc: false,
       });
     } else if (mode === 'polyclinic') {
-      setActiveModules({ cardiologie: true, gynecologie: true, pediatrie: true, chirurgie: true, pharmacie: true, laboratoire: true, imagerie: true, bloc: true });
+      setWizardModules({ cardiologie: true, gynecologie: true, pediatrie: true, chirurgie: true, pharmacie: true, laboratoire: true, imagerie: true, bloc: true });
     } else {
       // Clinique : plateaux techniques complets + les 2 premières spécialités
-      setActiveModules({ cardiologie: true, gynecologie: true, pediatrie: false, chirurgie: false, pharmacie: true, laboratoire: true, imagerie: true, bloc: false });
+      setWizardModules({ cardiologie: true, gynecologie: true, pediatrie: false, chirurgie: false, pharmacie: true, laboratoire: true, imagerie: true, bloc: false });
     }
   };
 
-  const launchTimerRef = useRef<number | null>(null);
+  // Multi-établissements : la création enregistre l'établissement dans le
+  // registre et génère SON LIEN DÉDIÉ (/c/<slug>) — affiché à l'écran final.
+  const [createdSlug, setCreatedSlug] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const launch = () => {
-    setHospitalProfile({ name: profile.name.trim(), city: profile.city.trim() || 'Conakry', phone: profile.phone.trim() });
-    setArchitectureMode(mode);
-    registerUser({
-      id: generateId('USR'), name: adminName.trim(), volet: 'administration',
-      role: 'super_admin', passwordHash: hashPassword(adminPwd), createdAt: new Date().toISOString(),
-    });
-    setSetup(true);
+    const slug = createTenant({
+      profile: { name: profile.name.trim(), city: profile.city.trim() || 'Conakry', phone: profile.phone.trim() },
+      mode,
+      modules: wizardModules,
+      admin: { name: adminName.trim(), passwordHash: hashPassword(adminPwd) },
+    }, tenantSlug || '');
     setConfetti(true);
     setDone(true);
-    launchTimerRef.current = window.setTimeout(() => navigate('/'), 2600);
+    setCreatedSlug(slug);
   };
 
-  // Nettoyage du timer de lancement : si l'utilisateur (ou un test E2E) quitte
-  // /setup avant la fin des 2,6 s, la navigation différée ne doit pas déclencher
-  // un saut de route inattendu au milieu d'un autre parcours.
-  useEffect(() => () => {
-    if (launchTimerRef.current) window.clearTimeout(launchTimerRef.current);
-  }, []);
+  const copyLink = () => {
+    if (!createdSlug) return;
+    const url = `${window.location.origin}/c/${createdSlug}`;
+    navigator.clipboard?.writeText(url).then(() => {
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    }).catch(() => { /* clipboard indisponible — le lien reste visible */ });
+  };
+
+  const enterEstablishment = () => {
+    if (createdSlug) window.location.href = `/c/${createdSlug}`;
+  };
+
 
   const canContinue = step !== 1 || profile.name.trim().length > 0;
 
@@ -303,8 +313,34 @@ export default function SetupPage() {
               <RevealTitle text={`${profile.name} est prêt`} className="text-3xl font-bold tracking-tight text-slate-900" delay={200} as="h2" />
               <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="text-slate-500 flex items-center justify-center gap-2 text-lg">
                 <Sparkles className="w-5 h-5 text-amber-500" />
-                Redirection vers votre tableau de bord…
+                Votre établissement est enregistré.
               </motion.p>
+
+              {/* Multi-établissements : LE LIEN DÉDIÉ de l'établissement */}
+              {createdSlug && (
+                <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.9 }}
+                  className="max-w-xl mx-auto p-4 rounded-2xl border-2 border-blue-300 bg-blue-50/70 space-y-3 text-left">
+                  <p className="text-xs font-bold text-blue-900 uppercase tracking-wider">🔗 Votre lien dédié — à conserver et partager avec vos équipes</p>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 px-3 py-2 rounded-lg bg-white border border-blue-200 text-sm font-mono text-blue-900 truncate">
+                      {window.location.origin}/c/{createdSlug}
+                    </code>
+                    <button type="button" onClick={copyLink}
+                      className="px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 shrink-0">
+                      {linkCopied ? '✓ Copié' : 'Copier'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-blue-700">
+                    Chaque acteur (médecin, infirmier, pharmacien, laborantin…) crée son compte
+                    depuis ce lien — les comptes et les données appartiennent exclusivement
+                    à votre établissement.
+                  </p>
+                  <button type="button" onClick={enterEstablishment}
+                    className="w-full h-12 rounded-xl font-bold text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-110 shadow-[0_12px_40px_-8px_rgba(59,130,246,0.5)] transition-all">
+                    Entrer dans {profile.name || 'l’établissement'} →
+                  </button>
+                </motion.div>
+              )}
             </motion.div>
           ) : step === 0 ? (
             /* ══ ÉTAPE 0 : ACCUEIL CINÉMATIQUE ══ */
@@ -475,8 +511,8 @@ export default function SetupPage() {
                         <ModuleCard
                           key={m.id}
                           m={m}
-                          on={activeModules[m.id]}
-                          locked={mode === 'clinic' && !activeModules[m.id] && specialtiesOn >= MAX_SPECIALTIES_CLINIC}
+                          on={wizardModules[m.id]}
+                          locked={mode === 'clinic' && !wizardModules[m.id] && specialtiesOn >= MAX_SPECIALTIES_CLINIC}
                           onClick={() => toggleModule(m.id)}
                         />
                       ))}
@@ -491,7 +527,7 @@ export default function SetupPage() {
                         <ModuleCard
                           key={m.id}
                           m={m}
-                          on={activeModules[m.id]}
+                          on={wizardModules[m.id]}
                           onClick={() => toggleModule(m.id)}
                         />
                       ))}
@@ -567,7 +603,7 @@ export default function SetupPage() {
                     {[
                       { icon: Building2, label: 'Établissement', value: `${profile.name} — ${profile.city}`, delay: 0 },
                       { icon: mode === 'clinic' ? Building2 : Layers, label: 'Architecture', value: mode === 'clinic' ? 'Clinique (parcours unifié)' : 'Polyclinique (services cloisonnés)', delay: 0.08 },
-                      { icon: Activity, label: 'Services actifs', value: `${Object.values(activeModules).filter(Boolean).length} module(s)`, delay: 0.16 },
+                      { icon: Activity, label: 'Services actifs', value: `${Object.values(wizardModules).filter(Boolean).length} module(s)`, delay: 0.16 },
                       { icon: UserCog, label: 'Administrateur', value: adminName, delay: 0.24 },
                     ].map(({ icon: Icon, label, value, delay: d }) => (
                       <motion.div

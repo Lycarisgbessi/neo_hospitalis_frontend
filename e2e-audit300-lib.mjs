@@ -79,9 +79,12 @@ export async function makeBrowser({ url = "http://localhost:3000/" } = {}) {
   const setVal = (sel, value, evType = "input") => evalP(`(() => { const el = ${sel}; if (!el) return 0; const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : (el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype); Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('${evType}', { bubbles: true })); return 1; })()`);
   const clickBtn = (label) => evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(${JSON.stringify(label)})); if (!b) return 0; b.click(); return 1; })()`);
   const waitText = async (label, ms = 10000) => { const s = Date.now(); while (Date.now() - s < ms) { if (await evalP(`document.body.innerText.includes(${JSON.stringify(label)})`).catch(() => false)) return true; await sleep(300); } return false; };
-  const nav = (path) => evalP(`history.pushState({}, '', '${path}'); window.dispatchEvent(new PopStateEvent('popstate')); '1'`);
+  // Multi-établissements : les routes vivent sous /c/<slug> — préfixer si on
+  // est dans un établissement (le pushState hors basename casserait le routeur).
+  const nav = (path) => evalP(`(() => { const seg = location.pathname.split('/'); const base = (location.pathname.startsWith('/c/') && seg[2]) ? '/c/' + seg[2] : ''; history.pushState({}, '', base + '${path}'); window.dispatchEvent(new PopStateEvent('popstate')); return '1'; })()`);
   const selCard = (nom) => evalP(`(() => { const c = [...document.querySelectorAll('div')].find(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)})); if (c) { c.click(); return 1; } return 0; })()`);
-  const LS = (key) => evalP(`localStorage.getItem(${JSON.stringify(key)})`);
+  // Multi-établissements : les clés métier sont scopées hospi_<slug>_*
+  const LS = (key) => { const suffix = key.startsWith('hospi_') ? key.slice(6) : key; return evalP(`localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + ${JSON.stringify(suffix)})`); };
   const LSJSON = async (key) => { const v = await LS(key); return v ? JSON.parse(v) : null; };
   const getPat = async (name) => ((await LSJSON('hospi_patients')) || []).find(p => p.name === name);
   const getOrders = async (pid) => ((await LSJSON('hospi_orders')) || []).filter(o => o.patientId === pid);
@@ -111,7 +114,11 @@ export async function runWizard(b, { mode = 'polyclinic', hospital = "Clinique T
   await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, admin);
   await b.setVal(`document.querySelector('input[type=password]')`, pwd);
   await b.clickBtn("Continuer"); await b.sleep(1000);
-  await b.clickBtn("Lancer Hospitalis"); await b.sleep(3500);
+  await b.clickBtn("Lancer Hospitalis"); await b.sleep(1200);
+  // Multi-établissements : écran « lien dédié » → Entrer = rechargement complet
+  // vers /c/<slug> (le provider se scope au montage).
+  await b.waitText("Votre lien dédié", 8000);
+  await b.clickBtn("Entrer dans"); await b.sleep(2500);
 }
 
 

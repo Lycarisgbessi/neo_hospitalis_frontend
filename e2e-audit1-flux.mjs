@@ -77,12 +77,12 @@ const clickAlert = async (label) => {
   while (dialogs.length === 0 && Date.now() - s < 5000) await sleep(200);
   while (dialogs.length) { dialogs.shift(); try { await S("Page.handleJavaScriptDialog", { accept: true }); } catch {} }
 };
-const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) a.click(); else location.href = ${JSON.stringify(href)}; return 1; })()`);
+const nav = (href) => evalP(`(() => { const seg = location.pathname.split('/'); const base = (location.pathname.startsWith('/c/') && seg[2]) ? '/c/' + seg[2] : ''; location.href = base + ${JSON.stringify(href)}; return 1; })()`);
 const waitText = async (label, ms = 8000) => { const s = Date.now(); while (Date.now() - s < ms) { if (await evalP(`document.body.innerText.includes(${JSON.stringify(label)})`).catch(() => false)) return true; await sleep(250); } return false; };
 const selCard = (nom) => evalP(`(() => { const c = [...document.querySelectorAll('div')].find(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)})); if (c) c.click(); return 1; })()`);
-const getPat = (name) => evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === ${JSON.stringify(name)})`);
-const recordsOf = (pid) => evalP(`(JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.id === ${JSON.stringify(pid)}) || {}).medicalRecords || []`);
-const ordresOf = (pid) => evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.patientId === ${JSON.stringify(pid)})`);
+const getPat = (name) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === ${JSON.stringify(name)})`);
+const recordsOf = (pid) => evalP(`(JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.id === ${JSON.stringify(pid)}) || {}).medicalRecords || []`);
+const ordresOf = (pid) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o => o.patientId === ${JSON.stringify(pid)})`);
 
 await S("Runtime.enable"); await S("Page.enable");
 await sleep(1500);
@@ -99,7 +99,10 @@ async function wizardSetup(adminName, adminPwd = "secret123", hospitalName = "Cl
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, adminName);
   await setVal(`document.querySelector('input[type=password]')`, adminPwd);
   await clickBtn("Continuer"); await sleep(1200);
-  await clickBtn("Lancer Hospitalis"); await sleep(3000);
+  await clickBtn("Lancer Hospitalis"); await sleep(1200);
+  // Multi-établissements : écran lien dédié → Entrer = reload vers /c/<slug>
+  await waitText("Votre lien dédié", 8000);
+  await clickBtn("Entrer dans"); await sleep(2500);
 }
 async function createAccountByRole(roleLabel, name, pwd = "secret123", service = null) {
   await clickBtn("Déconnexion"); await waitText("Créer un compte", 8000); await sleep(500);
@@ -124,7 +127,7 @@ async function loginAs(name, pwd = "secret123") {
 
 // ── Setup + inscription ──
 await wizardSetup("Dr Alpha Bah");
-step("setup-inscription", await evalP(`location.pathname === "/"`), "wizard + auto-login");
+step("setup-inscription", await evalP(`location.pathname === "/" || (location.pathname.startsWith("/c/") && location.pathname.split("/").filter(Boolean).length <= 2)`), "wizard + auto-login");
 
 // ═══ FL1 : Réception — admission gynéco AVEC triage urgence ═══
 await nav("/reception"); await waitText("Admission Patient");
@@ -185,8 +188,7 @@ await clickBtn("Valider & Enregistrer"); await sleep(800);
 // Diagnostic + transfert vers général
 await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Grossesse évolutive — menace d'accouchement prématuré, transfert en médecine générale pour bilan");
 await sleep(300);
-await evalP(`(() => { const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'general')); Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, 'general'); sel.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
-await sleep(300);
+// Refonte flux : le service cible se choisit DANS le dialog de clôture
 await cloturerTransfert("general"); await sleep(300);
 
 const m3 = await getPat("Mariama Sylla");
@@ -234,7 +236,7 @@ await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder
 await sleep(250);
 await clickBtn("Signer le CR & Transmettre"); await sleep(900);
 const recs6 = m4 ? await recordsOf(m4.id) : [];
-step("FL6-imagerie-record", recs6.some(r => r.type === "imagerie_result" && r.summary.includes("pelvienne")), recs6.map(r => r.type).join(","));
+step("FL6-imagerie-record", recs6.some(r => r.type === "imagerie_result" && r.summary.toLowerCase().includes("pelvienne")), recs6.map(r => r.type).join(","));
 
 // ═══ FL7 : Pharmacie délivre ═══
 await nav("/pharmacie"); await waitText("Comptoir de Délivrance");
@@ -276,7 +278,7 @@ await sleep(250);
 await cloturerGueri(); await sleep(300);
 const m10 = await getPat("Mariama Sylla");
 const recs10 = m10 ? await recordsOf(m10.id) : [];
-const payTotal = await evalP(`JSON.parse(localStorage.getItem('hospi_payments')).reduce((a,p)=>a+p.totalPaid,0)`);
+const payTotal = await evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'payments')).reduce((a,p)=>a+p.totalPaid,0)`);
 step("FL10-fin-parcours",
   m10.status === "treated" && recs10.length === 3 && payTotal === 405060,
   `${m10.status}, records=${recs10.length}, recettes=${payTotal} FG (40k + 365k attendu)`);
@@ -298,7 +300,7 @@ await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Ex: 1500000')`, "-5000000");
 await sleep(200);
 await clickBtn("Soumettre"); await sleep(800);
-const dernierPO = await evalP(`(JSON.parse(localStorage.getItem('hospi_purchaseOrders') || '[]')).slice(-1)[0]`);
+const dernierPO = await evalP(`(JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'purchaseOrders') || '[]')).slice(-1)[0]`);
 step("FL12-Y1-montant-cretes", dernierPO?.amount === 0, `montant=${dernierPO?.amount} (-5 000 000 saisi)`);
 
 // ═══ FL13 (Y3) : validation inline en gynéco (plus d'alert bloquant) ═══

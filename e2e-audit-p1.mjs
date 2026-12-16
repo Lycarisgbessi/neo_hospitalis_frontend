@@ -23,7 +23,7 @@ await b.sleep(200);
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Grossesse évolutive — CPN 1 à 12 SA");
 await cloturerGueri(b); await b.sleep(1000);
-const episode = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pregnancies')||'[]').find(e=>e.status==='active')`);
+const episode = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pregnancies')||'[]').find(e=>e.status==='active')`);
 step("P1-1", "CPN1 → épisode de grossesse auto-ouvert (status active)", Boolean(episode) && episode?.status === 'active', episode?.id ?? 'aucun');
 step("P1-2", "DPA enregistrée dans l'épisode", Boolean(episode?.dpa), episode?.dpa ?? '—');
 // La DPA doit être calculée depuis la DDR 2026-09-20 → 2027-06-27
@@ -51,11 +51,11 @@ step("P1-8", "Bandeau « Épisode de grossesse actif » dans l'en-tête", banner
 await b.setVal(`[...document.querySelectorAll('input')].find(i=>i.placeholder && i.placeholder.includes('Lieu souhaité'))`, "Maternité GO-Test");
 await b.setVal(`[...document.querySelectorAll('input')].find(i=>i.placeholder && i.placeholder.includes('Transport'))`, "Taxi appelé par la famille");
 await b.clickBtn("Enregistrer le plan"); await b.sleep(600);
-const planSaved = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pregnancies')).find(e=>e.status==='active')?.birthPlan?.lieu`);
+const planSaved = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pregnancies')).find(e=>e.status==='active')?.birthPlan?.lieu`);
 step("P1-9", "Plan de naissance enregistré dans l'épisode", planSaved === 'Maternité GO-Test', planSaved ?? '—');
 
 // ── PDLV : épisode actif ancien simulé ──
-await b.evalP(`(() => { const e=JSON.parse(localStorage.getItem('hospi_pregnancies')); const ep=e.find(x=>x.status==='active'); ep.openedAt=new Date(Date.now()-90*86400000).toISOString(); ep.dpa=new Date(Date.now()-30*86400000).toISOString(); localStorage.setItem('hospi_pregnancies',JSON.stringify(e)); return 1; })()`);
+await b.evalP(`(() => { const e=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pregnancies')); const ep=e.find(x=>x.status==='active'); ep.openedAt=new Date(Date.now()-90*86400000).toISOString(); ep.dpa=new Date(Date.now()-30*86400000).toISOString(); localStorage.setItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pregnancies',JSON.stringify(e)); return 1; })()`);
 await b.evalP(`location.reload()`);
 await b.sleep(1600);
 await b.waitText("File Gynécologie", 8000);
@@ -74,13 +74,13 @@ await b.evalP(`(() => { const labels=[...document.querySelectorAll('label')].fin
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Accouchement voie basse — fille 3200g Apgar 9/10");
 await cloturerGueri(b); await b.sleep(1000);
-const epClosed = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pregnancies')).find(e=>e.patientId===JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='P1-Alpha')?.id)?.issue`);
+const epClosed = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pregnancies')).find(e=>e.patientId===JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.name==='P1-Alpha')?.id)?.issue`);
 step("P1-12", "Accouchement → épisode clôturé avec issue « accouchement »", epClosed === 'accouchement', epClosed ?? '');
-const epRecord = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem('hospi_patients')).find(x=>x.name==='P1-Alpha'); return (p?.medicalRecords||[]).some(r=>r.type==='episode_grossesse'); })()`);
+const epRecord = await b.evalP(`(() => { const p=JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(x=>x.name==='P1-Alpha'); return (p?.medicalRecords||[]).some(r=>r.type==='episode_grossesse'); })()`);
 step("P1-13", "Clôture d'épisode archivée au dossier (type 'episode_grossesse')", epRecord === true);
 
 // ── Audit ──
-const auditActions = await b.evalP(`JSON.parse(localStorage.getItem('hospi_audit')||'[]').map(a=>a.action).join(',')`);
+const auditActions = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'audit')||'[]').map(a=>a.action).join(',')`);
 step("P1-14", "Piste d'audit : grossesse ouverte + clôturée", auditActions.includes('grossesse'), auditActions.slice(0, 120));
 
 // ── Deuxième grossesse : même patiente, épisode #2 ──
@@ -95,7 +95,7 @@ await b.evalP(`(() => { const s=[...document.querySelectorAll('select')].find(x=
 await b.clickBtn("Diagnostics & Actes"); await b.sleep(400);
 await b.setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Nouvelle grossesse — CPN 1");
 await cloturerGueri(b); await b.sleep(1000);
-const ep2 = await b.evalP(`JSON.parse(localStorage.getItem('hospi_pregnancies')||'[]').filter(e=>e.patientId===JSON.parse(localStorage.getItem('hospi_patients')).find(p=>p.name==='P1-Alpha')?.id).length`);
+const ep2 = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'pregnancies')||'[]').filter(e=>e.patientId===JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p=>p.name==='P1-Alpha')?.id).length`);
 step("P1-15", "Grossesse suivante → nouvel épisode (2 épisodes pour la même patiente)", ep2 === 2, String(ep2));
 
 bilan();

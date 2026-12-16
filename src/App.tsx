@@ -21,6 +21,7 @@ import PartogrammePage from './pages/PartogrammePage';
 import { AIProvider } from './context/AIContext';
 import { ToastProvider, useToast } from './components/Toast';
 import { ModuleType } from './context/AppContext';
+import PortalPage, { TenantNotFound } from './pages/PortalPage';
 
 /**
  * Fix B2 : écoute le dépassement de quota localStorage. Au premier dépassement :
@@ -80,15 +81,36 @@ function ProtectedRoute({ children, reverse = false, allowedRoles, requiredModul
   return <>{children}</>;
 }
 
-function MainApp() {
-  return (
-    <>
-      <QuotaGuard />
-      <Routes>
-      <Route path="/setup" element={<SetupPage />} />
-      <Route path="/auth" element={<ProtectedRoute reverse><AuthPage /></ProtectedRoute>} />
+// Multi-établissements : basename dynamique — dans un établissement
+// (/c/<slug>) toute l'arborescence existante fonctionne inchangée.
+const BASENAME = (() => {
+  const m = window.location.pathname.match(/^\/c\/([^/]+)/);
+  return m ? `/c/${decodeURIComponent(m[1])}` : '';
+})();
 
-      <Route path="/" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
+/** Garde-fou : le slug de l'URL doit correspondre à un établissement du registre. */
+/** Dans un tenant : /setup n'est accessible QUE si l'établissement n'est pas configuré (après réinitialisation). */
+function SetupGate() {
+  const { isSetup } = useApp();
+  return isSetup ? <Navigate to="/" replace /> : <SetupPage />;
+}
+
+function TenantGate({ children }: { children: React.ReactNode }) {
+  const { tenant } = useApp();
+  if (!tenant) return <TenantNotFound />;
+  return <>{children}</>;
+}
+
+function MainApp() {
+  // ── Table TENANT (lien dédié /c/<slug>) : arborescence applicative inchangée ──
+  if (BASENAME) {
+    return (
+      <>
+        <QuotaGuard />
+        <Routes>
+          <Route path="/auth" element={<TenantGate><ProtectedRoute reverse><AuthPage /></ProtectedRoute></TenantGate>} />
+          <Route path="/setup" element={<TenantGate><SetupGate /></TenantGate>} />
+          <Route path="/" element={<TenantGate><ProtectedRoute><DashboardLayout /></ProtectedRoute></TenantGate>}>
         <Route index element={<GeneralDashboard />} />
         <Route path="reception" element={<ProtectedRoute allowedRoles={['receptionniste', 'super_admin']}><ReceptionPage /></ProtectedRoute>} />
         <Route path="doctor" element={<ProtectedRoute allowedRoles={['medecin', 'super_admin']}><DoctorPage /></ProtectedRoute>} />
@@ -105,6 +127,22 @@ function MainApp() {
         <Route path="settings" element={<ProtectedRoute allowedRoles={['super_admin']}><SettingsPage /></ProtectedRoute>} />
         <Route path="*" element={<div className="p-8">En cours de développement...</div>} />
       </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
+}
+}
+
+// ── Table PORTAIL (hors établissement) : liste des établissements + création ──
+function PortalApp() {
+  return (
+    <>
+      <QuotaGuard />
+      <Routes>
+        <Route path="/" element={<PortalPage />} />
+        <Route path="/setup" element={<SetupPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
   );
@@ -113,10 +151,10 @@ function MainApp() {
 export default function App() {
   return (
     <AppProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={BASENAME}>
         <ToastProvider>
           <AIProvider>
-            <MainApp />
+            {BASENAME ? <MainApp /> : <PortalApp />}
           </AIProvider>
         </ToastProvider>
       </BrowserRouter>

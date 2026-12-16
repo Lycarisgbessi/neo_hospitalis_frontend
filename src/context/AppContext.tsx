@@ -690,6 +690,14 @@ interface AppState {
   attachConsultationToEpisode: (patientId: string, consultId: string) => void;
   /** Refonte flux : épisodes de soins (chronologie du dossier). */
   episodes: CareEpisode[];
+  /** Multi-établissements : registre global des établissements (clé non scopée). */
+  tenants: Tenant[];
+  /** Multi-établissements : établissement courant (selon le lien /c/<slug>), null hors tenant. */
+  tenant: Tenant | null;
+  /** Multi-établissements : slug du tenant courant ('' hors tenant). */
+  tenantSlug: string;
+  /** Multi-établissements : crée un établissement complet et retourne le slug du lien dédié. */
+  createTenant: (input: { profile: { name: string; city: string; phone: string }; mode: ArchitectureMode; modules: Record<ModuleType, boolean>; admin: { name: string; passwordHash: string } }, existingSlug?: string) => string;
   /** Audit GO : déclaration de décès (maternel, mort-né) — statut deceased + certificat au dossier. */
   declareDeath: (id: string, type: 'maternel' | 'mort-ne' | 'autre', note?: string) => void;
   /** Fix C2 : annule un ordre en attente (traçabilité au dossier si patient lié). */
@@ -776,6 +784,7 @@ const defaultPharmacyStock: StockItem[] = [
   { id: 'STK-ORS', name: 'SRO ( sachets )', quantity: 60, unit: 'sachets', threshold: 20, expiry: '2029-01-31' },
   { id: 'STK-METRO', name: 'Métronidazole 250mg', quantity: 30, unit: 'comprimés', threshold: 10, expiry: '2027-05-31' },
   { id: 'STK-VITK', name: 'Vitamine K injectable', quantity: 8, unit: 'ampoules', threshold: 5, expiry: '2026-12-31' },
+  { id: 'STK-FER', name: 'Fer + Acide folique', quantity: 60, unit: 'comprimés', threshold: 20, expiry: '2028-03-31' },
   // Audit HIS : lots proches péremption / expirés pour tester les alertes FEFO
   { id: 'STK-OCYT-A', name: 'Ocytocine 10 UI ampoule', quantity: 6, unit: 'ampoules', threshold: 5, expiry: '2027-02-28' },
   { id: 'STK-MGSO4', name: 'Sulfate de Magnésium 50% 10ml', quantity: 10, unit: 'ampoules', threshold: 5, expiry: '2028-01-31' },
@@ -793,16 +802,123 @@ export interface AuditEntry {
 
 const AUDIT_ACTIONS_KEYED = 'hospi_audit';
 
+// ═════════════════════════════════════════════════════════════════════════════
+// MULTI-ÉTABLISSEMENTS (multi-tenant) — chaque établissement possède :
+//  1. son propre LIEN  /c/<slug>  (slug dérivé du nom + suffixe aléatoire) ;
+//  2. ses propres COMPTES  (hospi_<slug>_users) ;
+//  3. ses propres DONNÉES (hospi_<slug>_patients, …) — isolation totale.
+// Le slug est résolu UNE FOIS au chargement depuis l'URL ; les liens entre
+// établissements provoquent un rechargement complet (re-scope du provider).
+// ═════════════════════════════════════════════════════════════════════════════
+
+/** Suffixes (après 'hospi_') des clés appartenant à UN établissement. */
+const TENANT_SCOPED_SUFFIXES = new Set([
+  'isSetup', 'architectureMode', 'activeModules', 'currentUser', 'users',
+  'patients', 'consultations', 'orders', 'purchaseOrders', 'maintenanceQuotes',
+  'payments', 'appointments', 'beds', 'audit', 'labors', 'protocols',
+  'pregnancies', 'pfEpisodes', 'episodes', 'serviceBudgets', 'pharmacyStock',
+  'hospitalProfile',
+]);
+
+/** Slug du tenant courant, résolu depuis l'URL (/c/<slug>) — '' hors tenant. */
+const TENANT_SLUG = (() => {
+  try {
+    if (typeof window === 'undefined') return ''; // environnement Node (tests)
+    const m = window.location.pathname.match(/^\/c\/([^/]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+  } catch {
+    return '';
+  }
+})();
+
+/** Préfixe localStorage du tenant courant ('' hors tenant). */
+const TENANT_PREFIX = TENANT_SLUG ? `hospi_${TENANT_SLUG}_` : '';
+
+/** Normalise un nom d'établissement pour son slug (accents, ponctuation, espaces). */
+export function slugifyTenantBase(name: string): string {
+  return name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'etablissement';
+}
+
+/** Génère un slug unique : base du nom + suffixe aléatoire 4 chars (base36). */
+export function slugifyTenant(name: string, existingSlugs: string[] = []): string {
+  const base = slugifyTenantBase(name);
+  let slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+  while (existingSlugs.includes(slug)) {
+    slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+  return slug;
+}
+
+/**
+ * Migration multi-tenant : les données d'un établissement créées AVANT cette
+ * architecture (clés hospi_* non scopées) sont déplacées dans le namespace du
+ * tenant déduit du profil hôpital — les données existantes sont préservées.
+ * Exécutée une fois au chargement du module, AVANT le premier rendu React.
+ */
+function migrateLegacyToTenants(): void {
+  try {
+    if (localStorage.getItem('hospi_tenants')) return; // registre déjà présent
+    if (localStorage.getItem('hospi_isSetup') !== 'true') return; // rien à migrer
+    let profile: { name?: string; city?: string; phone?: string } = {};
+    try { profile = JSON.parse(localStorage.getItem('hospi_hospitalProfile') || '{}'); } catch { /* profil absent */ }
+    const name = (profile.name || 'Établissement').trim();
+    const slug = slugifyTenant(name);
+    const entry = {
+      id: generateId('TEN'),
+      slug,
+      name,
+      city: profile.city || '',
+      phone: profile.phone || '',
+      mode: localStorage.getItem('hospi_architectureMode') === 'polyclinic' ? 'polyclinic' : 'clinic',
+      createdAt: new Date().toISOString(),
+    };
+    const moved: Record<string, string> = {};
+    for (const suffix of TENANT_SCOPED_SUFFIXES) {
+      const legacyKey = 'hospi_' + suffix;
+      const value = localStorage.getItem(legacyKey);
+      if (value !== null) {
+        moved[suffix] = value;
+        localStorage.removeItem(legacyKey);
+      }
+    }
+    localStorage.setItem('hospi_tenants', JSON.stringify([entry]));
+    for (const [suffix, value] of Object.entries(moved)) {
+      localStorage.setItem(`hospi_${slug}_${suffix}`, value);
+    }
+  } catch (error) {
+    console.error('[Multi-tenant] Migration legacy échouée :', error);
+  }
+}
+migrateLegacyToTenants();
+
+/** Établissement enregistré (entrée du registre global hospi_tenants). */
+export interface Tenant {
+  id: string;
+  slug: string;
+  name: string;
+  city: string;
+  phone: string;
+  mode: 'clinic' | 'polyclinic';
+  createdAt: string;
+}
+
 const AppContext = createContext<AppState | undefined>(undefined);
 
-// Helper for LocalStorage
+// Helper for LocalStorage — clé scopée par établissement quand le suffixe
+// appartient à TENANT_SCOPED_SUFFIXES et qu'un tenant est résolu dans l'URL.
 function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((val: T) => T)) => void] {
+  const scopedKey = TENANT_SLUG && key.startsWith('hospi_') && TENANT_SCOPED_SUFFIXES.has(key.slice(6))
+    ? `hospi_${TENANT_SLUG}_${key.slice(6)}`
+    : key;
   const [storedValue, setStoredValue] = useState<T>(() => {
     try {
-      const item = window.localStorage.getItem(key);
+      const item = window.localStorage.getItem(scopedKey);
       return item ? (JSON.parse(item) as T) : initialValue;
     } catch (error) {
-      console.error(`[LocalStorage] Erreur de lecture pour "${key}":`, error);
+      console.error(`[LocalStorage] Erreur de lecture pour "${scopedKey}":`, error);
       return initialValue;
     }
   });
@@ -818,21 +934,24 @@ function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((val
   };
 
   // Persistance automatique à chaque changement d'état.
+  // Multi-établissements : HORS tenant, les données d'établissement ne sont
+  // jamais écrites (le portail ne doit pas polluer les namespaces).
   useEffect(() => {
+    if (!TENANT_SLUG && key.startsWith('hospi_') && TENANT_SCOPED_SUFFIXES.has(key.slice(6))) return;
     try {
-      window.localStorage.setItem(key, JSON.stringify(storedValue));
+      window.localStorage.setItem(scopedKey, JSON.stringify(storedValue));
     } catch (error) {
-      console.error(`[LocalStorage] Erreur d'écriture pour "${key}":`, error);
+      console.error(`[LocalStorage] Erreur d'écriture pour "${scopedKey}":`, error);
       // Fix B2 : dépassement de quota → alerte explicite (une seule fois par session)
       // au lieu d'une perte silencieuse. QuotaGuard (App.tsx) télécharge une sauvegarde.
       const isQuota = error instanceof DOMException &&
         (error.name === 'QuotaExceededError' || error.code === 22);
       if (isQuota && !window.__hospiQuotaWarned__) {
         window.__hospiQuotaWarned__ = true;
-        window.dispatchEvent(new CustomEvent('hospi:quota-exceeded', { detail: { key } }));
+        window.dispatchEvent(new CustomEvent('hospi:quota-exceeded', { detail: { key: scopedKey } }));
       }
     }
-  }, [key, storedValue]);
+  }, [scopedKey, storedValue]);
 
   return [storedValue, setValue];
 }
@@ -864,6 +983,10 @@ const defaultOrders: Order[] = [
 ];
 
 export function AppProvider({ children }: { children: ReactNode }) {
+  // Registre GLOBAL des établissements (clé non scopée — partagée par le portail)
+  const [tenants, setTenants] = useLocalStorage<Tenant[]>('hospi_tenants', []);
+  const tenant = tenants.find(t => t.slug === TENANT_SLUG) ?? null;
+
   const [isSetup, setSetup] = useLocalStorage<boolean>('hospi_isSetup', false);
   const [architectureMode, setArchitectureMode] = useLocalStorage<ArchitectureMode>('hospi_architectureMode', 'clinic');
   const [activeModules, setActiveModules] = useLocalStorage<Record<ModuleType, boolean>>('hospi_activeModules', defaultModules);
@@ -942,6 +1065,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toggleModule = (mod: ModuleType) => setActiveModules(prev => ({ ...prev, [mod]: !prev[mod] }));
   const login = (user: User) => setCurrentUser(user);
   const logout = () => setCurrentUser(null);
+
+  /**
+   * Multi-établissements : crée un établissement complet — entrée de registre +
+   * toutes ses clés localStorage (comptes, données, configuration) sous son
+   * slug, puis auto-connexion de l'administrateur. Retourne le slug du lien
+   * dédié (/c/<slug>) — le SetupPage redirige vers ce lien.
+   */
+  const createTenant = (input: { profile: { name: string; city: string; phone: string }; mode: ArchitectureMode; modules: Record<ModuleType, boolean>; admin: { name: string; passwordHash: string } }, existingSlug = ''): string => {
+    // Re-setup d'un établissement existant (après réinitialisation) : même slug,
+    // entrée de registre conservée — sinon création d'une nouvelle entrée.
+    const slug = existingSlug || slugifyTenant(input.profile.name, tenants.map(t => t.slug));
+    const entry: Tenant = {
+      id: generateId('TEN'),
+      slug,
+      name: input.profile.name,
+      city: input.profile.city,
+      phone: input.profile.phone,
+      mode: input.mode,
+      createdAt: new Date().toISOString(),
+    };
+    const adminUser: User = {
+      id: generateId('USR'),
+      name: input.admin.name,
+      volet: 'administration',
+      role: 'super_admin',
+      passwordHash: input.admin.passwordHash,
+      createdAt: new Date().toISOString(),
+    };
+    const prefix = `hospi_${slug}_`;
+    const set = (suffix: string, value: unknown) => window.localStorage.setItem(prefix + suffix, JSON.stringify(value));
+    set('hospitalProfile', input.profile);
+    set('architectureMode', input.mode);
+    set('activeModules', input.modules);
+    set('users', [adminUser]);
+    set('currentUser', adminUser);
+    set('isSetup', true);
+    set('patients', defaultPatients);
+    set('consultations', []);
+    set('orders', defaultOrders);
+    set('purchaseOrders', []);
+    set('maintenanceQuotes', []);
+    set('payments', []);
+    set('appointments', []);
+    set('beds', DEFAULT_BEDS);
+    set('audit', []);
+    set('labors', []);
+    set('protocols', []);
+    set('pregnancies', []);
+    set('pfEpisodes', []);
+    set('episodes', []);
+    set('serviceBudgets', defaultServiceBudgets);
+    set('pharmacyStock', defaultPharmacyStock);
+    if (!existingSlug) setTenants(prev => [...prev, entry]);
+    return slug;
+  };
   const registerUser = (user: User) => {
     setUsers(prev => [...prev.filter(u => u.id !== user.id), user]);
     setCurrentUser(user);
@@ -956,15 +1134,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (currentUser?.id === id) logout();
   };
   // Fix B2 : sauvegarde complète de toutes les données locales en JSON horodaté.
+  // Multi-établissements : scopée aux données de l'établissement courant.
   const exportBackup = () => {
     const backup: Record<string, unknown> = {
       __hospitalis_backup__: true,
       __version__: SCHEMA_VERSION,
       __exportedAt__: new Date().toISOString(),
+      __tenant__: TENANT_SLUG || null,
     };
+    const scope = TENANT_PREFIX || 'hospi_';
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key?.startsWith('hospi_')) {
+      if (key?.startsWith(scope) && key !== 'hospi_tenants') {
         try {
           backup[key] = JSON.parse(window.localStorage.getItem(key) ?? 'null');
         } catch {
@@ -1055,7 +1236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ? { ...p, medicalRecords: [...(p.medicalRecords || []), full] }
       : p));
     try {
-      const ch = new BroadcastChannel('hospi_events');
+      const ch = new BroadcastChannel(TENANT_SLUG ? `hospi_events_${TENANT_SLUG}` : 'hospi_events');
       // Refonte flux : événement 'result-ready' vers les médecins — `critical`
       // déclenche une notification urgente (valeurs critiques labo).
       ch.postMessage({
@@ -1575,7 +1756,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setOrders(prev => [...prev, order]);
     try {
       const patient = patients.find(p => p.id === order.patientId)?.name;
-      const channel = new BroadcastChannel('hospi_events');
+      const channel = new BroadcastChannel(TENANT_SLUG ? `hospi_events_${TENANT_SLUG}` : 'hospi_events');
       channel.postMessage({
         kind: 'new-order',
         orderType: order.type,
@@ -1639,14 +1820,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updateStockItem = (id: string, updates: Partial<StockItem>) =>
     setPharmacyStock(prev => prev.map(it => it.id === id ? { ...it, ...updates } : it));
   const resetAllData = () => {
-    const keysToRemove = [
-      SCHEMA_VERSION_KEY,
-      'hospi_isSetup', 'hospi_architectureMode', 'hospi_activeModules', 'hospi_currentUser', 'hospi_users',
-      'hospi_patients', 'hospi_consultations', 'hospi_orders', 'hospi_purchaseOrders',
-      'hospi_appointments', 'hospi_beds', 'hospi_audit', 'hospi_labors', 'hospi_protocols', 'hospi_pregnancies', 'hospi_pfEpisodes', 'hospi_episodes',
-      'hospi_maintenanceQuotes', 'hospi_payments', 'hospi_serviceBudgets', 'hospi_pharmacyStock', 'hospi_hospitalProfile',
-    ];
-    keysToRemove.forEach(k => window.localStorage.removeItem(k));
+    // Multi-établissements : réinitialise UNIQUEMENT les données de
+    // l'établissement courant (l'entrée du registre global est conservée).
+    if (TENANT_SLUG) {
+      const prefix = TENANT_PREFIX;
+      const toRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith(prefix)) toRemove.push(k);
+      }
+      toRemove.forEach(k => window.localStorage.removeItem(k));
+    } else {
+      const keysToRemove = [
+        SCHEMA_VERSION_KEY,
+        'hospi_isSetup', 'hospi_architectureMode', 'hospi_activeModules', 'hospi_currentUser', 'hospi_users',
+        'hospi_patients', 'hospi_consultations', 'hospi_orders', 'hospi_purchaseOrders',
+        'hospi_appointments', 'hospi_beds', 'hospi_audit', 'hospi_labors', 'hospi_protocols', 'hospi_pregnancies', 'hospi_pfEpisodes', 'hospi_episodes',
+        'hospi_maintenanceQuotes', 'hospi_payments', 'hospi_serviceBudgets', 'hospi_pharmacyStock', 'hospi_hospitalProfile',
+      ];
+      keysToRemove.forEach(k => window.localStorage.removeItem(k));
+    }
     window.location.reload();
   };
 
@@ -1658,6 +1851,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     deleteAccount, exportBackup, importBackup,
     dischargePatient, declareDeath, cancelOrder, renewOrder, mergePatients, refundPayment,
     hospitalizePatient, pushPatientRecord, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes,
+    tenants, tenant, tenantSlug: TENANT_SLUG, createTenant,
     addAppointment, updateAppointment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,
@@ -1690,6 +1884,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     beds,
     auditLog,
     labors, emergencyProtocols, pregnancies, pfEpisodes, episodes,
+    tenants,
     serviceBudgets, pharmacyStock, hospitalProfile,
   ]);
 

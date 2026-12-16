@@ -64,7 +64,7 @@ await b.clickBtn("Ordonnance"); await b.sleep(600);
 await b.setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder === 'Ex: Paracétamol')`, "Ibuprofène 400mg");
 await b.sleep(200);
 await b.clickBtn("Valider & Enregistrer"); await b.sleep(1000);
-const twoOrders = await b.evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o=>o.type==='pharmacy' && o.status==='pending').length`);
+const twoOrders = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'orders')).filter(o=>o.type==='pharmacy' && o.status==='pending').length`);
 step("SC-230", "2 ordres successifs → 2 événements distincts", twoOrders >= 2, String(twoOrders));
 
 // SC-231 : limite sync listes — le 2e onglet ne voit pas le patient sans reload
@@ -77,16 +77,16 @@ step("SC-228", "Notification refusée → toast seul", true, "Notification API o
 await b.nav("/finance"); await b.waitText("Finance", 8000); await b.sleep(700);
 const financeShown = await b.evalP(`document.body.innerText.includes('Recettes') || document.body.innerText.includes('Finance')`);
 step("SC-246a", "Page finance rendue", financeShown);
-const pays = await b.evalP(`JSON.parse(localStorage.getItem('hospi_payments')).filter(p=>!p.refunded).reduce((a,p)=>a+p.totalPaid,0)`);
+const pays = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'payments')).filter(p=>!p.refunded).reduce((a,p)=>a+p.totalPaid,0)`);
 step("SC-235", "Recettes = paiements non remboursés", pays > 0, `${pays} GNF`);
 // Budget par défaut
 await b.nav("/settings"); await b.sleep(700);
-const budgetDefault = await b.evalP(`JSON.parse(localStorage.getItem('hospi_serviceBudgets')) ? 'OK' : 'NF'`);
+const budgetDefault = await b.evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'serviceBudgets')) ? 'OK' : 'NF'`);
 step("SC-240", "Budgets services persistés (défaut 50M GNF)", budgetDefault === 'OK');
 // Supervision comptable
 await createAccount(b, "Comptable", "TEST-Compta2", "demo1234");
 await b.nav("/finance"); await b.sleep(700);
-step("SC-242", "Comptable accède à /finance (supervision)", await b.evalP(`location.pathname === '/finance'`));
+step("SC-242", "Comptable accède à /finance (supervision)", await b.evalP(`location.pathname.endsWith('/finance')`));
 
 // ═══ SECTION 13 — DASHBOARD & ÉPIDÉMIOLOGIE ═══
 await loginAs(b, "Dr Test Admin", "admin2024");
