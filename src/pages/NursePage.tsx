@@ -38,6 +38,16 @@ export default function NursePage() {
   const [vitalsPatientId, setVitalsPatientId] = useState<string | null>(null);
   const [vitals, setVitals] = useState<VitalsEntry>(EMPTY_VITALS);
 
+  // Visibilité salles : handoff depuis /salles — ouverture du patient ciblé
+  React.useEffect(() => {
+    const focusId = sessionStorage.getItem('hospi_focusPatientId');
+    if (focusId) {
+      sessionStorage.removeItem('hospi_focusPatientId');
+      setVitalsPatientId(focusId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
   const [report, setReport] = useState('');
 

@@ -147,7 +147,7 @@ step("SC-044a", "Infirmier a un Tableau de bord (fix A4)", await b.evalP(`docume
 await loginAs(b, "Dr Test Admin", "admin2024");
 const navCount = await b.evalP(`document.querySelectorAll('nav a').length`);
 // P0/GO : /salle-naissance + /bloc ajoutés au nav super_admin → 14 entrées
-step("SC-044", "Menu super_admin = 14 entrées (gynéco + salle de naissance + bloc)", navCount === 14, String(navCount));
+step("SC-044", "Menu super_admin = 15 entrées (+ salles d'hospi)", navCount === 15, String(navCount));
 
 // Module désactivé
 await b.nav("/settings"); await b.sleep(800);

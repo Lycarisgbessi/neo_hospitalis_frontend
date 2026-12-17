@@ -9,6 +9,7 @@ import { Badge } from '../components/ui/Badge';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { useToast } from '../components/Toast';
 import { resolveStockItems, parseOrderMeds, buildDispensationReceipt } from '../lib/automatisation';
+import { buildDispensationPdf } from '../lib/documents';
 
 /** Résolution d'une ligne d'ordonnance contre le stock (pour l'affichage modal). */
 interface DeliveryRow {
@@ -21,7 +22,7 @@ interface DeliveryRow {
 }
 
 export default function PharmacyPage() {
-  const { patients, orders, completeOrder, updateStockItem, updatePatient, purchaseOrders, addPurchaseOrder, currentUser, pharmacyStock, setPharmacyStock, pushPatientRecord, hospitalProfile } = useApp();
+  const { patients, orders, completeOrder, updateStockItem, updatePatient, purchaseOrders, addPurchaseOrder, currentUser, pharmacyStock, setPharmacyStock, pushPatientRecord, hospitalProfile, storePatientPdf } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -150,7 +151,13 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
       });
     }
 
-    // Refonte flux : reçu de dispensation imprimable
+    // Documentation officielle : le reçu de dispensation est généré en PDF et STOCKÉ au dossier
+    if (patient && deliveredItems.length > 0) {
+      try {
+        const docPdf = buildDispensationPdf({ orderId, items: deliveredItems, patient, profile: hospitalProfile, pharmacist: currentUser?.name || 'Pharmacien', observations });
+        storePatientPdf(patient.id, { docType: 'dispensation', ref: orderId, filename: docPdf.filename, dataUrl: docPdf.dataUrl, sizeBytes: docPdf.sizeBytes });
+      } catch (err) { console.error('[Documents] Reçu dispensation PDF échoué :', err); }
+    }
     if (patient && deliveredItems.length > 0) {
       setReceipt(buildDispensationReceipt({
         orderId,

@@ -604,6 +604,7 @@ export const RECORD_TYPE_LABELS: Record<string, string> = {
   renouvellement: 'Renouvellement d\'ordonnance',
   fusion: 'Fusion de dossier',
   document: 'Pièce jointe',
+  pdf: 'Document PDF',
 }
 
 interface AppState {
@@ -696,6 +697,8 @@ interface AppState {
   tenant: Tenant | null;
   /** Multi-établissements : slug du tenant courant ('' hors tenant). */
   tenantSlug: string;
+  /** Documentation : génère un PDF (lib/documents) et le STOCKE au dossier du patient (traçabilité + notification). */
+  storePatientPdf: (patientId: string, input: { docType: string; ref: string; filename: string; dataUrl: string; sizeBytes: number }) => void;
   /** Multi-établissements : crée un établissement complet et retourne le slug du lien dédié. */
   createTenant: (input: { profile: { name: string; city: string; phone: string }; mode: ArchitectureMode; modules: Record<ModuleType, boolean>; admin: { name: string; passwordHash: string } }, existingSlug?: string) => string;
   /** Audit GO : déclaration de décès (maternel, mort-né) — statut deceased + certificat au dossier. */
@@ -710,6 +713,10 @@ interface AppState {
   addAppointment: (appt: Appointment) => void;
   /** Fix #8 : met à jour le statut d'un rendez-vous (done / missed / cancelled). */
   updateAppointment: (id: string, updates: Partial<Appointment>) => void;
+  /** Configuration : ajoute un lit dans une salle (super_admin) — traçabilité. */
+  addBed: (bed: Bed) => void;
+  /** Configuration : supprime un lit LIBRE (super_admin). */
+  removeBed: (bedId: string) => void;
   /** Fix #9 : affecte un patient hospitalisé à un lit libre. */
   assignBed: (bedId: string, patientId: string) => void;
   /** Fix #9 : libère un lit occupé (sortie manuelle du service d'hospitalisation). */
@@ -1271,6 +1278,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch { /* canal indisponible (onglet isolé) — le record reste au dossier */ }
   };
 
+  /** Documentation : STOCKE un PDF généré au dossier du patient (record type 'pdf'). */
+  const storePatientPdf = (patientId: string, input: { docType: string; ref: string; filename: string; dataUrl: string; sizeBytes: number }) => {
+    const patient = patients.find(p => p.id === patientId);
+    pushPatientRecord(patientId, {
+      type: 'pdf',
+      summary: input.filename,
+      details: {
+        docType: input.docType,
+        ref: input.ref,
+        data: input.dataUrl,
+        mime: 'application/pdf',
+        size: input.sizeBytes,
+        patientName: patient?.name || patientId,
+      },
+    });
+  };
+
   // Refonte flux : épisodes de soins — un épisode actif unique par patient ;
   // réutilisé tant que la prise en charge n'est pas aboutie.
   const openCareEpisode = (patientId: string, note?: string): string => {
@@ -1657,6 +1681,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pushAudit('pf', `Méthode abandonnée — raison : ${reason}`);
   };
 
+  // Configuration des salles/lits : ajout d'un lit (super_admin) — traçabilité.
+  const addBed = (bed: Bed) => {
+    setBeds(prev => [...prev, bed]);
+    pushAudit('configuration', `Lit ajouté — ${bed.id} (${bed.room})`);
+  };
+  // Configuration : suppression d'un lit LIBRE seulement.
+  const removeBed = (bedId: string) => {
+    const bed = beds.find(b => b.id === bedId);
+    if (!bed || bed.status !== 'free') return;
+    setBeds(prev => prev.filter(b => b.id !== bedId));
+    pushAudit('configuration', `Lit supprimé — ${bed.id} (${bed.room})`);
+  };
   // Fix #9 : gestion des lits d'hospitalisation
   const assignBed = (bedId: string, patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -1870,7 +1906,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     deleteAccount, exportBackup, importBackup,
     dischargePatient, declareDeath, cancelOrder, renewOrder, mergePatients, refundPayment,
     hospitalizePatient, pushPatientRecord, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes,
-    tenants, tenant, tenantSlug: TENANT_SLUG, createTenant,
+    tenants, tenant, tenantSlug: TENANT_SLUG, createTenant, storePatientPdf,
     addAppointment, updateAppointment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,
@@ -1879,7 +1915,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     maintenanceQuotes, addMaintenanceQuote, updateMaintenanceQuote,
     payments, addPayment,
     appointments,
-    beds, assignBed, releaseBed, archiveOldData,
+    beds, assignBed, releaseBed, addBed, removeBed, archiveOldData,
     auditLog,
     labors, emergencyProtocols,
     pregnancies,
@@ -1900,7 +1936,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     patients, consultations, orders,
     purchaseOrders, maintenanceQuotes, payments,
     appointments,
-    beds,
+    beds, addBed, removeBed,
     auditLog,
     labors, emergencyProtocols, pregnancies, pfEpisodes, episodes,
     tenants,

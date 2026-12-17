@@ -62,6 +62,23 @@ export function RecordsTimeline({ records }: { records?: MedicalRecord[] }) {
               </div>
             )}
 
+            {/* Documentation : PDF générés — téléchargeables */}
+            {record.type === 'pdf' && (
+              <div className="bg-amber-50 p-3 rounded border border-amber-100 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-800 truncate">{record.summary}</p>
+                  <p className="text-[11px] text-slate-400">{(Number((record.details as Record<string, unknown>).size || 0) / 1024).toFixed(0)} Ko · {String((record.details as Record<string, unknown>).docType || 'document')}</p>
+                </div>
+                <a
+                  href={String((record.details as Record<string, unknown>).data || '')}
+                  download={record.summary}
+                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-700 shrink-0 no-underline"
+                >
+                  Télécharger
+                </a>
+              </div>
+            )}
+
             {/* Refonte flux : constantes infirmières — grille de surveillance */}
             {record.type === 'constantes' && (
               <div className="bg-cyan-50 p-3 rounded border border-cyan-100 text-xs grid grid-cols-3 md:grid-cols-4 gap-2">
@@ -111,7 +128,7 @@ export function RecordsTimeline({ records }: { records?: MedicalRecord[] }) {
               </div>
             )}
 
-            {record.type !== 'lab_result' && record.type !== 'constantes' && record.type !== 'dispensation' && (
+            {record.type !== 'lab_result' && record.type !== 'constantes' && record.type !== 'dispensation' && record.type !== 'pdf' && (
               <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded border border-slate-100">
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                   {Object.entries(record.details)

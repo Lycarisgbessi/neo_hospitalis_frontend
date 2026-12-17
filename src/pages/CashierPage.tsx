@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { buildRecuPdf } from '../lib/documents';
 import { useApp, Payment, PRICING_CATALOG, INSURANCE_CATALOG, generateId } from '../context/AppContext';
 import { useToast } from '../components/Toast';
 import { useAI } from '../context/AIContext';
@@ -10,7 +11,7 @@ import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/u
 import { CreditCard, CheckCircle, CheckCircle2, Clock, Banknote, Receipt, AlertCircle, RefreshCw, User, FileText } from 'lucide-react';
 
 export default function CashierPage() {
-  const { patients, updatePatient, orders, updateOrder, payments, addPayment, currentUser, hospitalProfile, refundPayment } = useApp();
+  const { patients, updatePatient, orders, updateOrder, payments, addPayment, currentUser, hospitalProfile, refundPayment, storePatientPdf } = useApp();
   const toast = useToast();
   const { registerPage, unregisterPage } = useAI();
 
@@ -124,8 +125,7 @@ export default function CashierPage() {
     }
 
     const paymentId = generateId('PAY');
-    
-    addPayment({
+    const payment = {
       id: paymentId,
       patientId: selectedPatient.id,
       items: itemsToPay.map(i => ({ type: i.type, id: i.id, name: i.name, amount: i.fee })),
@@ -137,13 +137,22 @@ export default function CashierPage() {
       paymentMethod,
       date: new Date().toISOString(),
       cashierId: currentUser?.name || 'Caissier'
-    });
+    };
+    addPayment(payment);
 
     setSelectedItemIds(new Set());
     setPaymentMethod('cash');
     setInsuranceProvider('');
     setInsuranceCoverage(0);
     setSelectedPatientId(null);
+    // Documentation officielle : le REÇU est généré en PDF et STOCKÉ au dossier
+    try {
+      const pat = patients.find(p => p.id === payment.patientId);
+      if (pat) {
+        const docPdf = buildRecuPdf({ payment, patient: pat, profile: hospitalProfile });
+        storePatientPdf(pat.id, { docType: 'recu', ref: payment.id, filename: docPdf.filename, dataUrl: docPdf.dataUrl, sizeBytes: docPdf.sizeBytes });
+      }
+    } catch (err) { console.error('[Documents] Reçu PDF échoué :', err); }
     setShowReceipt(paymentId);
   };
 

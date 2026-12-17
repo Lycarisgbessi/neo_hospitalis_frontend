@@ -9,6 +9,8 @@ import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { ResultsInboxCard } from '../components/ResultsInboxCard';
+import { PatientDocuments } from '../components/PatientDocuments';
+import { buildOrdonnancePdf, buildBonExamenPdf, buildBonTransfertPdf } from '../lib/documents';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
@@ -47,7 +49,7 @@ const DICTATION_SCHEMA: Record<string, string> = {
 };
 
 export default function DoctorPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, declareDeath, episodes } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, declareDeath, episodes, hospitalProfile, storePatientPdf } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
@@ -248,6 +250,19 @@ export default function DoctorPage() {
     setFormError('');
   };
 
+  // Visibilité salles : handoff depuis /salles — sélection automatique du patient
+  React.useEffect(() => {
+    const focusId = sessionStorage.getItem('hospi_focusPatientId');
+    if (focusId) {
+      sessionStorage.removeItem('hospi_focusPatientId');
+      setIsNewConsultationEnabled(false);
+      setSelectedPatientId(focusId);
+      setActiveTab('consultation');
+      openCareEpisode(focusId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handlePatientSelect = (id: string) => {
     // Audit R1 : purge complète avant d'ouvrir un autre dossier — impossible
     // d'hériter du texte clinique, d'un transfert ou d'une hospitalisation en cours.
@@ -352,6 +367,14 @@ export default function DoctorPage() {
       );
     }
 
+    // Documentation officielle : BON DE TRANSFERT PDF stocké au dossier
+    if (outcome === 'transfert' && selectedPatient) {
+      try {
+        const docPdf = buildBonTransfertPdf({ patient: selectedPatient, fromService: selectedPatient.targetService, toService: transferTarget, diagnosis: finalDiagnosis, profile: hospitalProfile, prescriber: currentUser.name });
+        storePatientPdf(selectedPatient.id, { docType: 'transfert', ref: 'TRF', filename: docPdf.filename, dataUrl: docPdf.dataUrl, sizeBytes: docPdf.sizeBytes });
+      } catch (err) { console.error('[Documents] Bon de transfert échoué :', err); }
+    }
+
     updatePatient(selectedPatientId, {
       // Transfert → retour à la caisse (waiting_payment) pour refacturation de
       // la consultation spécialisée ; guérison → sortie (treated).
@@ -404,6 +427,18 @@ export default function DoctorPage() {
     };
 
     addOrder(newOrder);
+
+    // Documentation officielle : le PDF de l'ordonnance / bon d'examen est
+    // GÉNÉRÉ et STOCKÉ au dossier du patient dès la prescription.
+    if (selectedPatient) {
+      try {
+        const docPdf = orderType === 'pharmacy'
+          ? buildOrdonnancePdf({ order: newOrder, patient: selectedPatient, profile: hospitalProfile, prescriber: currentUser.name })
+          : buildBonExamenPdf({ order: newOrder, patient: selectedPatient, profile: hospitalProfile, prescriber: currentUser.name });
+        storePatientPdf(selectedPatient.id, { docType: orderType === 'pharmacy' ? 'ordonnance' : 'bon', ref: newOrder.id, filename: docPdf.filename, dataUrl: docPdf.dataUrl, sizeBytes: docPdf.sizeBytes });
+      } catch (err) { console.error('[Documents] Génération PDF échouée :', err); }
+    }
+
     setOrderType(null);
   };
 
@@ -673,6 +708,7 @@ export default function DoctorPage() {
                     <form id="consultation-form" onSubmit={handleConsultation} className="space-y-8">
                       {/* Refonte flux : réception formalisée des transmissions des intervenants */}
                       {selectedPatient && <ResultsInboxCard patient={selectedPatient} />}
+                      {selectedPatient && <PatientDocuments patient={selectedPatient} />}
 
                       {/* Dictée médicale : remplissage vocal du formulaire */}
                       <div className="rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">

@@ -9,6 +9,7 @@ import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { ResultsInboxCard } from '../components/ResultsInboxCard';
+import { buildBonTransfertPdf } from '../lib/documents';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
@@ -92,7 +93,7 @@ const PED_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function PediatriePage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, hospitalProfile } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -427,6 +428,14 @@ export default function PediatriePage() {
         episodes.find(e => e.patientId === selectedPatientId && e.status === 'active')?.id ?? '',
         outcome
       );
+    }
+
+    // Documentation officielle : BON DE TRANSFERT PDF stocké au dossier
+    if (outcome === 'transfert' && selectedPatient) {
+      try {
+        const docPdf = buildBonTransfertPdf({ patient: selectedPatient, fromService: selectedPatient.targetService, toService: transferTarget, diagnosis: finalDiagnosis, profile: hospitalProfile, prescriber: currentUser.name });
+        storePatientPdf(selectedPatientId, { docType: 'transfert', ref: 'TRF', filename: docPdf.filename, dataUrl: docPdf.dataUrl, sizeBytes: docPdf.sizeBytes });
+      } catch (err) { console.error('[Documents] Bon de transfert échoué :', err); }
     }
 
     updatePatient(selectedPatientId, {

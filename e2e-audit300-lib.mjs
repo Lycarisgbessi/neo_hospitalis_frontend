@@ -70,6 +70,9 @@ export async function makeBrowser({ url = "http://localhost:3000/" } = {}) {
   function cdp(p) { return new Promise((res, rej) => { const mid = ++id; pending.set(mid, { res, rej }); cmd.write(JSON.stringify({ id: mid, ...p }) + "\0"); }); }
   const S = (method, params = {}) => { lastSession = att.sessionId; return cdp({ method, params, sessionId: att.sessionId }); };
   await S("Runtime.enable"); await S("Page.enable");
+  await S("Runtime.evaluate", { expression: "(() => { window.__hospiLogs = []; const e0 = console.error; console.error = (...a) => { window.__hospiLogs.push('CERR: ' + a.map(x => x?.message || String(x)).join(' ').slice(0, 250)); e0(...a); }; window.addEventListener('error', ev => window.__hospiLogs.push('ERR: ' + ev.message)); return 1; })()", returnByValue: true });
+  // Capture des erreurs console + exceptions JS (débogage runners)
+  const logs = [];
 
   const evalP = async (expr) => {
     const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
@@ -95,7 +98,8 @@ export async function makeBrowser({ url = "http://localhost:3000/" } = {}) {
     return p ? (p.medicalRecords || []) : null;
   };
 
-  return { chrome, S, evalP, setVal, clickBtn, waitText, nav, selCard, sleep, dialogs, LS, LSJSON, getPat, getOrders, getPayments, getUsers, recordsOf, profileDir };
+  const dumpLogs = async () => { try { return await evalP(`JSON.stringify((window.__hospiLogs || []).slice(-8))`); } catch { return '[]'; } };
+  return { chrome, S, evalP, setVal, clickBtn, waitText, nav, selCard, sleep, dialogs, LS, LSJSON, getPat, getOrders, getPayments, getUsers, recordsOf, profileDir, logs, dumpLogs };
 }
 
 /** Exécute le wizard complet via l'UI (polyclinique par défaut). */

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
 import { useApp, hashPassword } from '../context/AppContext';
 import {
-  ShieldPlus, LayoutDashboard, Users, CreditCard, Activity, Syringe, Settings, LogOut,
+  ShieldPlus, LayoutDashboard, Users, CreditCard, Activity, Syringe, Settings, LogOut, BedDouble,
   TestTube, Crosshair, Store, Baby, Menu, X, ChevronsLeft, ChevronsRight, Lock, ShieldAlert, Moon, Sun,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -154,6 +154,7 @@ export default function DashboardLayout() {
       items.push({ path: '/', label: 'Tableau de bord', icon: LayoutDashboard });
       items.push({ path: '/settings', label: 'Configuration', icon: Settings });
       items.push({ path: '/reception', label: 'Réception', icon: Users });
+      items.push({ path: '/salles', label: "Salles d'Hospi", icon: BedDouble });
       items.push({ path: '/doctor', label: 'Médecin Général', icon: Activity });
       if (activeModules.gynecologie) items.push({ path: '/gyneco', label: 'Gynécologie', icon: Baby });
       if (activeModules.gynecologie) items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
@@ -185,14 +186,17 @@ export default function DashboardLayout() {
         if (activeModules.gynecologie) items.push({ path: '/gyneco', label: 'Gynéco-Obstétrique', icon: Users });
         if (activeModules.pediatrie) items.push({ path: '/pediatrie', label: 'Pédiatrie', icon: Baby });
       }
+      items.push({ path: '/salles', label: "Salles d'Hospi", icon: BedDouble });
       items.push({ path: '/', label: 'Tableau de bord', icon: LayoutDashboard });
     } else if (currentUser.role === 'infirmier' || currentUser.role === 'sage_femme') {
       if (currentUser.role === 'sage_femme') {
+        items.push({ path: '/sage-femme', label: 'Espace Sage-Femme', icon: Baby });
         items.push({ path: '/gyneco', label: 'Maternité (DPU)', icon: Baby });
         items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
       } else {
         items.push({ path: '/infirmier', label: 'Soins Infirmiers', icon: Syringe });
       }
+      items.push({ path: '/salles', label: "Salles d'Hospi", icon: BedDouble });
       // Fix A4 : la route / leur est ouverte — le nav doit la proposer aussi
       items.push({ path: '/', label: 'Tableau de bord', icon: LayoutDashboard });
     } else if (currentUser.role === 'pharmacien') {

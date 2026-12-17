@@ -176,7 +176,8 @@ await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder ==
 await sleep(250);
 await clickAlert("Signer & Transmettre"); await sleep(800);
 const t3fin = await getPat("Mamadou Keïta");
-step("T3-cloture-auto", t3fin.status === "treated" && (t3fin.medicalRecords?.length || 0) === 1,
+// Documentation PDF : le résultat génère aussi un PDF stocké → records ≥ 1
+step("T3-cloture-auto", t3fin.status === "treated" && (t3fin.medicalRecords?.length || 0) >= 1,
   `statut=${t3fin.status}, records=${t3fin.medicalRecords?.length || 0}`);
 
 // ═══ T1 : transfert refacturé (plus de consultation gratuite) ═══

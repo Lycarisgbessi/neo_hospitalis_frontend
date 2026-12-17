@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp, Order, LabResultRow, generateId, LAB_REFERENCE_RANGES } from '../context/AppContext';
 import { criticalLabFlags } from '../lib/his';
 import { computeLabFlag, labReferenceFor } from '../lib/automatisation';
+import { buildResultatPdf } from '../lib/documents';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { TestTube, Search, FlaskConical, AlertTriangle, CheckCircle, FileText, Wrench, PackagePlus } from 'lucide-react';
@@ -16,7 +17,7 @@ const CATALOG_PARAM = '__catalog__';
 const OTHER_PARAM = '__other__';
 
 export default function LabPage() {
-  const { patients, orders, updateOrder, completeOrder, pushPatientRecord, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser } = useApp();
+  const { patients, orders, updateOrder, completeOrder, pushPatientRecord, storePatientPdf, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser, hospitalProfile } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
   
@@ -165,10 +166,15 @@ export default function LabPage() {
               critical: critical.length > 0,
             },
           });
+          // Documentation officielle : le RÉSULTAT est généré en PDF et STOCKÉ au dossier
+          try {
+            const docPdf = buildResultatPdf({ record: { id: '', date: '', type: 'lab_result', summary: '', details: { results: validRows, notes: labGeneralNotes } }, patient, profile: hospitalProfile, realisePar: currentUser?.name });
+            storePatientPdf(patient.id, { docType: 'resultat', ref: order.id, filename: docPdf.filename, dataUrl: docPdf.dataUrl, sizeBytes: docPdf.sizeBytes });
+          } catch (err) { console.error('[Documents] Résultat PDF échoué :', err); }
           if (critical.length > 0) {
-            toast.error(`${critical.length} valeur(s) critique(s) — prescripteur notifié immédiatement (${order.prescribedBy}).`);
+            toast.error(`${critical.length} valeur(s) critique(s) — prescripteur notifié immédiatement (${order.prescribedBy}). Résultat PDF archivé au dossier.`);
           } else {
-            toast.success('Résultats signés et transmis au prescripteur.');
+            toast.success('Résultats signés, transmis au prescripteur et archivés en PDF au dossier.');
           }
         } else {
           toast.success('Résultats signés.');

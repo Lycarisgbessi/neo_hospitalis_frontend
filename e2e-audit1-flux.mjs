@@ -279,8 +279,9 @@ await cloturerGueri(); await sleep(300);
 const m10 = await getPat("Mariama Sylla");
 const recs10 = m10 ? await recordsOf(m10.id) : [];
 const payTotal = await evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'payments')).reduce((a,p)=>a+p.totalPaid,0)`);
+// Documentation PDF : chaque acte génère aussi un PDF stocké → records > 3
 step("FL10-fin-parcours",
-  m10.status === "treated" && recs10.length === 3 && payTotal === 405060,
+  m10.status === "treated" && recs10.length >= 3 && payTotal === 405060,
   `${m10.status}, records=${recs10.length}, recettes=${payTotal} FG (40k + 365k attendu)`);
 
 // ═══ FL11 (Y2) : âge extrême écrêté ═══

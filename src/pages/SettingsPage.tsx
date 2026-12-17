@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useApp, ModuleType, ServiceBudgets, HospitalProfile, UserRole, generateId, hashPassword } from '../context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
-import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge, Archive, Link2 } from 'lucide-react';
+import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge, Archive, Link2, BedDouble, Plus } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Input } from '../components/ui/Input';
@@ -23,11 +23,13 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog, tenants, tenant, tenantSlug } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog, tenants, tenant, tenantSlug , beds, addBed, removeBed } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [newBedRoom, setNewBedRoom] = useState('');
+  const [newBedType, setNewBedType] = useState<'lit_standard' | 'lit_gyneco' | 'lit_pediatrie' | 'lit_reanimation'>('lit_standard');
   const [profileDraft, setProfileDraft] = useState<HospitalProfile>(hospitalProfile);
   // Sécurité du compte : changement de mot de passe par l'utilisateur connecté
   const [pwdOld, setPwdOld] = useState('');
@@ -250,6 +252,75 @@ export default function SettingsPage() {
             <p className="text-xs text-slate-400 mt-2">
               {tenants.length} établissement(s) enregistré(s) sur ce navigateur{tenant ? ` — vous gérez « ${tenant.name} »` : ''}.
             </p>
+          </CardContent>
+        </Card>
+
+<Card className="border-indigo-200">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-indigo-900">
+              <BedDouble className="w-5 h-5" /> Salles & Lits d'hospitalisation
+            </CardTitle>
+            <CardDescription>Configurés ici — visibles dans « Salles d'Hospi » par le médecin et les infirmiers.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-3">
+            {(() => {
+              const rooms: string[] = [];
+              for (const b of beds) if (!rooms.includes(b.room)) rooms.push(b.room);
+              return rooms.map(room => {
+                const roomBeds = beds.filter(b => b.room === room);
+                return (
+                  <div key={room} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                    <p className="text-sm font-bold text-slate-800 mb-2">{room} <span className="text-xs font-normal text-slate-400">({roomBeds.length} lit(s))</span></p>
+                    <div className="flex flex-wrap gap-2">
+                      {roomBeds.map(b => (
+                        <span key={b.id} className="inline-flex items-center gap-2 text-xs bg-white border border-slate-200 rounded-full px-3 py-1">
+                          {b.id} · {b.status === 'free' ? 'libre' : 'occupé'}
+                          {b.status === 'free' && (
+                            <button type="button" className="text-red-500 hover:text-red-700 font-bold"
+                              onClick={() => removeBed(b.id)} aria-label={'Supprimer le lit ' + b.id}>×</button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-end gap-2">
+              <div className="flex-1 min-w-[180px]">
+                <label className="text-xs font-semibold text-slate-600 block mb-1">Salle (existante ou nouvelle)</label>
+                <input
+                  list="rooms-list"
+                  value={newBedRoom}
+                  onChange={e => setNewBedRoom(e.target.value)}
+                  placeholder="Ex : Maternité M3"
+                  className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm"
+                />
+                <datalist id="rooms-list">
+                  {(() => { const rooms: string[] = []; for (const b of beds) if (!rooms.includes(b.room)) rooms.push(b.room); return rooms.map(r => <option key={r} value={r} />); })()}
+                </datalist>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600 block mb-1">Type</label>
+                <select value={newBedType} onChange={e => setNewBedType(e.target.value as typeof newBedType)} className="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+                  <option value="lit_standard">Standard</option>
+                  <option value="lit_gyneco">Maternité</option>
+                  <option value="lit_pediatrie">Pédiatrie</option>
+                  <option value="lit_reanimation">Réanimation</option>
+                </select>
+              </div>
+              <Button
+                disabled={!newBedRoom.trim()}
+                onClick={() => {
+                  const id = 'LIT-' + newBedRoom.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+                  addBed({ id, room: newBedRoom.trim(), type: newBedType, status: 'free' });
+                  setNewBedRoom('');
+                }}
+                className="bg-indigo-600 hover:bg-indigo-700"
+              >
+                <Plus className="w-4 h-4 mr-1.5" /> Ajouter le lit
+              </Button>
+            </div>
           </CardContent>
         </Card>
 

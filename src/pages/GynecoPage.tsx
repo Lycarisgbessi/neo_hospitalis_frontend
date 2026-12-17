@@ -9,6 +9,8 @@ import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { ResultsInboxCard } from '../components/ResultsInboxCard';
+import { PatientDocuments } from '../components/PatientDocuments';
+import { buildBonTransfertPdf } from '../lib/documents';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
@@ -101,7 +103,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -596,6 +598,14 @@ export default function GynecoPage() {
       );
     }
 
+    // Documentation officielle : BON DE TRANSFERT PDF stocké au dossier
+    if (outcome === 'transfert' && selectedPatient) {
+      try {
+        const docPdf = buildBonTransfertPdf({ patient: selectedPatient, fromService: selectedPatient.targetService, toService: transferTarget, diagnosis: finalDiagnosis, profile: hospitalProfile, prescriber: currentUser.name });
+        storePatientPdf(selectedPatientId, { docType: 'transfert', ref: 'TRF', filename: docPdf.filename, dataUrl: docPdf.dataUrl, sizeBytes: docPdf.sizeBytes });
+      } catch (err) { console.error('[Documents] Bon de transfert échoué :', err); }
+    }
+
     updatePatient(selectedPatientId, {
       // Transfert → retour à la caisse (waiting_payment) pour refacturation ;
       // guérison → sortie (treated).
@@ -1088,6 +1098,7 @@ export default function GynecoPage() {
                     <form id="consultation-form" onSubmit={(e) => { e.preventDefault(); setShowClotureDialog(true); }} className="space-y-8">
                       {/* Refonte flux : réception formalisée des transmissions des intervenants */}
                       {selectedPatient && <ResultsInboxCard patient={selectedPatient} />}
+                      {selectedPatient && <PatientDocuments patient={selectedPatient} />}
                       {/* Dictée médicale : remplissage vocal du formulaire */}
                       <div className="rounded-2xl border-2 border-dashed border-rose-200 bg-rose-50/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="flex items-start">
