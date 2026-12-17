@@ -11,7 +11,7 @@ import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/u
 import { CreditCard, CheckCircle, CheckCircle2, Clock, Banknote, Receipt, AlertCircle, RefreshCw, User, FileText } from 'lucide-react';
 
 export default function CashierPage() {
-  const { patients, updatePatient, orders, updateOrder, payments, addPayment, currentUser, hospitalProfile, refundPayment, storePatientPdf } = useApp();
+  const { patients, updatePatient, orders, updateOrder, payments, addPayment, currentUser, hospitalProfile, refundPayment, storePatientPdf, getPricing } = useApp();
   const toast = useToast();
   const { registerPage, unregisterPage } = useAI();
 
@@ -72,7 +72,7 @@ export default function CashierPage() {
     // Pas de frais de consultation pour les accès directs aux examens (audit A3) ;
     // les ordres à 0 FG (tarif catalogue pharmacie) restent visibles et validables (audit A2).
     if (!selectedPatient.consultationFeePaid && selectedPatient.admissionType !== 'exam_direct') {
-      const consultationFee = PRICING_CATALOG[selectedPatient.targetService] || PRICING_CATALOG.general || 15000;
+      const consultationFee = getPricing(selectedPatient.targetService) || getPricing('general') || 15000;
       pendingItemsForPatient.push({ id: `CONS-${selectedPatient.id}`, type: 'consultation', name: 'Frais de Consultation', fee: consultationFee, details: selectedPatient.targetService });
     }
     const patOrders = orders.filter(o => o.patientId === selectedPatient.id && o.status === 'pending');

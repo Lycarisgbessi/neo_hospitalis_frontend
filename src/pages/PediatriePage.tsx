@@ -93,7 +93,7 @@ const PED_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function PediatriePage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, hospitalProfile } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, hospitalProfile, getPricing } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   // ── Audit F3a : enregistrement auprès de l'assistant vocal (page muette avant) ──
@@ -488,7 +488,7 @@ export default function PediatriePage() {
     // Si aucun tarif n'est saisi, on applique le tarif officiel du catalogue
     // (plus jamais de montant aléatoire inventé par le système).
     const generatedFee = (!fee || isNaN(fee) || fee <= 0)
-      ? (PRICING_CATALOG[orderType as keyof typeof PRICING_CATALOG] ?? 0)
+      ? getPricing(orderType)
       : fee;
 
     const newOrder: Order = {

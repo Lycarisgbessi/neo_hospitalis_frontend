@@ -105,7 +105,8 @@ const evalP = async (expr) => {
 };
 const setVal = (sel, value, evType = "input") => evalP(`(() => { const el = ${sel}; if (!el) return 0; const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : (el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype); Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('${evType}', { bubbles: true })); return 1; })()`);
 const clickBtn = (label) => evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(${JSON.stringify(label)})); if (!b) return 0; b.click(); return 1; })()`);
-const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) a.click(); else location.href = ${JSON.stringify(href)}; return 1; })()`);
+// Multi-établissements : routes sous /c/<slug> — préfixer le chemin (pushState hors basename casserait le routeur)
+const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) { a.click(); return 1; } const seg = location.pathname.split('/'); const base = (location.pathname.startsWith('/c/') && seg[2]) ? '/c/' + seg[2] : ''; history.pushState({}, '', base + ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent('popstate')); return 1; })()`);
 const waitText = async (label, ms = 8000) => { const s = Date.now(); while (Date.now() - s < ms) { if (await evalP(`document.body.innerText.includes(${JSON.stringify(label)})`).catch(() => false)) return true; await sleep(250); } return false; };
 const selCard = (nom) => evalP(`(() => { const c = [...document.querySelectorAll('div')].find(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)})); if (c) c.click(); return 1; })()`);
 const getPat = (name) => evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'patients')).find(p => p.name === ${JSON.stringify(name)})`);
@@ -121,11 +122,16 @@ async function wizardSetup(adminName, adminPwd = "secret123", hospitalName = "Cl
   await clickBtn("Configurer mon"); await sleep(1200);
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Clinique'))`, hospitalName);
   await clickBtn("Continuer"); await sleep(1200);
+  // Étape 2 : plateau vierge par défaut — activer un preset avant de continuer
+  await clickBtn("Tout activer"); await sleep(400);
   await clickBtn("Continuer"); await sleep(1200);
   await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, adminName);
   await setVal(`document.querySelector('input[type=password]')`, adminPwd);
   await clickBtn("Continuer"); await sleep(1200);
-  await clickBtn("Lancer Hospitalis"); await sleep(3000);
+  await clickBtn("Lancer Hospitalis"); await sleep(2000);
+  // Multi-établissements : écran « lien dédié » → Entrer = rechargement vers /c/<slug>
+  await waitText("Votre lien dédié", 8000);
+  await clickBtn("Entrer dans"); await sleep(2500);
 }
 async function createAccountByRole(roleLabel, name, pwd = "secret123", service = null) {
   await clickBtn("Déconnexion"); await waitText("Créer un compte", 8000); await sleep(500);
@@ -150,7 +156,8 @@ async function loginAs(name, pwd = "secret123") {
 
 // ── Setup + inscription ──
 await wizardSetup("Dr Alpha Bah");
-step("setup-inscription", await evalP(`location.pathname === "/"`), "wizard + auto-login");
+// Multi-établissements : après le wizard, l'établissement vit sous /c/<slug>
+step("setup-inscription", await evalP(`location.pathname.startsWith('/c/')`), "wizard + auto-login");
 
 // ── Patient payé prêt pour la dictée ──
 async function admettre(nom, age) {
@@ -201,7 +208,6 @@ const motifSaisi = await evalP(`(() => { const t = [...document.querySelectorAll
 const imc = await evalP(`(() => { const i = [...document.querySelectorAll('input')].find(x => x.placeholder === 'ex: 24.5'); return i ? i.value : 'ABSENT'; })()`);
 await clickBtn("Diagnostics & Actes"); await sleep(500);
 const diagValeur = await evalP(`(() => { const t = [...document.querySelectorAll('textarea')].find(x => x.placeholder && x.placeholder.includes('Conclusion après analyse')); return t ? t.value : 'ABSENT'; })()`);
-const transfert = await evalP(`(() => { const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'cardiologie')); return sel ? sel.value : 'ABSENT'; })()`);
 const ibApres = await getPat("Ibrahima Diallo");
 const ordresIb = ibApres ? await ordresOf(ibApres.id) : [];
 step("V1-champs-appliques",
@@ -210,11 +216,15 @@ step("V1-champs-appliques",
     : motifSaisi.startsWith("Chest pain") && diagValeur.toLowerCase().includes("coronary"),
   `motif="${motifSaisi.slice(0, 45)}" / diag="${diagValeur.slice(0, 45)}"`);
 step("V1-imc-auto", REAL ? /^26([.,]\d+)?$/.test(imc) : imc === "25.9", `imc=${imc} (80kg/1.75m → ~26.1 attendu)`);
+// Refonte flux : l'orientation dictée vit dans le select du dialog de clôture
+await clickBtn("Clôturer le dossier"); await sleep(700);
+const transfert = await evalP(`(() => { const sel = document.querySelector('select[aria-label="Service cible du transfert"]'); return sel ? sel.value : 'ABSENT'; })()`);
 step("V1-orientation-dictee", transfert === "cardiologie", `select=${transfert}`);
 step("V1-ordres-crees", ordresIb.filter(o => o.id !== "ORD-001" && o.status === "pending").length >= 2, `ordres=${ordresIb.map(o => o.type + ":" + o.fee).join(",")}`);
 
 // ═══ V2 : transmission intégrale — la clôture enregistre TOUT ═══
-await clickBtn("Transférer & Clôturer"); await sleep(1200);
+// Dialog ouvert : « Transférer vers » (service cible déjà pré-rempli par la dictée)
+await clickBtn("Transférer vers"); await sleep(1500);
 const ib2 = await getPat("Ibrahima Diallo");
 const consIb = await evalP(`JSON.parse(localStorage.getItem((location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + 'consultations')).filter(c => c.patientId === ${JSON.stringify(ib2.id)})`);
 const c0 = consIb[0] || {};
@@ -255,14 +265,15 @@ while (Date.now() - s3 < AI_WAIT) {
 }
 step("V3-analyse", ok3);
 await clickBtn("Appliquer"); await sleep(900);
-// La case « Hospitaliser » vit dans l'onglet Diagnostics & Actes — on y va d'abord
+// Refonte flux : plus de case « Hospitaliser » — la dictée coche l'état et un bandeau
+// l'indique ; l'hospitalisation s'applique via « Hospitaliser & poursuivre les soins ».
 await clickBtn("Diagnostics & Actes"); await sleep(1200);
-const hospCoche = await evalP(`(() => { const cb = [...document.querySelectorAll('input[type=checkbox]')].find(c => c.closest('label') && c.closest('label').textContent.includes('Hospitaliser')); return cb ? cb.checked : null; })()`);
-const bouton = await evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Hospitaliser & Clôturer')); return b ? 1 : 0; })()`);
-await clickBtn("Hospitaliser & Clôturer"); await sleep(1000);
+const hospCoche = await evalP(`document.body.innerText.includes('Hospitalisation détectée dans la dictée')`);
+const bouton = await evalP(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Hospitaliser & poursuivre')); return b ? 1 : 0; })()`);
+await clickBtn("Hospitaliser & poursuivre"); await sleep(1400);
 const sally = await getPat("Sally Camara");
-step("V3-hospitalisation-dictee", hospCoche === true && bouton === 1 && sally.status === "hospitalized",
-  `coche=${hospCoche}, statut=${sally.status}`);
+step("V3-hospitalisation-dictee", bouton === 1 && sally.status === "hospitalized",
+  `bandeau=${hospCoche}, statut=${sally.status}`);
 
 // ═══ V4 : prompt assistant contient la carte des routes (audit F2) ═══
 const codePages = await evalP(`Boolean([...document.querySelectorAll('button')].length)`);

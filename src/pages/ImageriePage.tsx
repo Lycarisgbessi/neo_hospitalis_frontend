@@ -388,6 +388,32 @@ export default function ImageriePage() {
         </DialogFooter>
       </Dialog>
       
+      {/* Couche administrative : comptabilité imagerie (dépenses uniquement) */}
+      <Card className="border-blue-200 shadow-sm">
+        <CardHeader className="bg-blue-50/50 border-b border-blue-100">
+          <CardTitle className="text-lg">💰 Comptabilité Imagerie — Dépenses</CardTitle>
+        </CardHeader>
+        <CardContent className="p-4 space-y-3">
+          {(() => {
+            const poTotal = purchaseOrders.filter(po => po.service === 'imagerie' && po.status === 'completed').reduce((a, po) => a + po.amount, 0);
+            const mqTotal = maintenanceQuotes.filter(q => q.service === 'imagerie' && q.status === 'approved').reduce((a, q) => a + q.amount, 0);
+            return (
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200">
+                  <p className="text-[10px] font-bold text-red-700 uppercase">Consommables & Films</p>
+                  <p className="text-sm font-bold text-red-900">{poTotal.toLocaleString('fr-GN')} FG</p>
+                </div>
+                <div className="p-2.5 rounded-lg bg-orange-50 border border-orange-200">
+                  <p className="text-[10px] font-bold text-orange-700 uppercase">Maintenance appareils</p>
+                  <p className="text-sm font-bold text-orange-900">{mqTotal.toLocaleString('fr-GN')} FG</p>
+                </div>
+              </div>
+            );
+          })()}
+          <p className="text-[11px] text-slate-400">Le labo et l'imagerie ne gèrent que les dépenses — les recettes sont encaissées à la caisse centrale.</p>
+        </CardContent>
+      </Card>
+
       {/* PO Modal */}
       <Dialog open={showPOModal} onOpenChange={setShowPOModal}>
         <DialogHeader>

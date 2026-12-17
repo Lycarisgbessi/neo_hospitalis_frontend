@@ -3,10 +3,32 @@ import { useApp } from '../context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
-import { FileText, CheckCircle, XCircle, BarChart3, Receipt, Settings, Coins, CalendarDays } from 'lucide-react';
+import { FileText, CheckCircle, XCircle, BarChart3, Receipt, Settings, Coins, CalendarDays, Users, BookOpen, Plus, Wallet } from 'lucide-react';
+
+/** Catégories de charges libres (saisie direction). */
+const CHARGE_CATEGORIES: { value: LedgerCategory; label: string }[] = [
+  { value: 'loyer', label: 'Loyer' },
+  { value: 'energie', label: 'Électricité' },
+  { value: 'eau', label: 'Eau' },
+  { value: 'telecom', label: 'Télécom / Internet' },
+  { value: 'divers', label: 'Divers' },
+];
+type LedgerCategory = 'recette' | 'achat' | 'maintenance' | 'salaire' | 'loyer' | 'energie' | 'eau' | 'telecom' | 'divers';
 
 export default function FinancePage() {
-  const { patients, purchaseOrders, maintenanceQuotes, updatePurchaseOrder, updateMaintenanceQuote, payments, serviceBudgets } = useApp();
+
+  // Comptabilité générale : période sélectionnée + charges libres + RH
+  const [period, setPeriod] = useState<string>('all');
+  const [newChargeCat, setNewChargeCat] = useState('loyer');
+  const [newChargeLabel, setNewChargeLabel] = useState('');
+  const [newChargeAmount, setNewChargeAmount] = useState('');
+  const [showRH, setShowRH] = useState(false);
+  const [newEmpName, setNewEmpName] = useState('');
+  const [newEmpRole, setNewEmpRole] = useState('medecin');
+  const [newEmpContract, setNewEmpContract] = useState<'CDI' | 'CDD' | 'Vacataire' | 'Stage'>('CDI');
+  const [newEmpSalary, setNewEmpSalary] = useState('');
+  const [payeMonth, setPayeMonth] = useState(new Date().toISOString().slice(0, 7));
+  const { patients, purchaseOrders, maintenanceQuotes, updatePurchaseOrder, updateMaintenanceQuote, payments, serviceBudgets, ledger, addLedgerEntry, employees, setEmployees } = useApp();
 
   const handlePOStatus = (id: string, status: 'approved' | 'rejected') => {
     updatePurchaseOrder(id, { status });
@@ -244,6 +266,270 @@ export default function FinancePage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ═══ Comptabilité générale : GRAND LIVRE corrélé (toutes sources) ═══ */}
+      <Card className="border-indigo-200 shadow-sm">
+        <CardHeader className="bg-indigo-50/50 border-b border-indigo-100">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <CardTitle className="text-lg flex items-center gap-2"><BookOpen className="w-5 h-5 text-indigo-600" /> Grand Livre — Comptabilité Générale</CardTitle>
+              <CardDescription>Corrélation de toutes les recettes et dépenses : caisse, pharmacie, laboratoire, imagerie, RH, direction.</CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 text-indigo-500" />
+              <select value={period} onChange={e => setPeriod(e.target.value)} className="h-9 rounded-md border border-indigo-300 bg-white px-2 text-sm font-medium">
+                <option value="all">Depuis l&apos;origine</option>
+                {[...new Set(ledger.map(l => l.date.slice(0, 7)))].sort().reverse().map(m => (
+                  <option key={m} value={m}>{new Date(m + '-01').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-6 space-y-5">
+          {(() => {
+            const entries = period === 'all' ? ledger : ledger.filter(l => l.date.startsWith(period));
+            const byCat: Record<string, number> = {};
+            let recettes = 0;
+            for (const l of entries) {
+              if (l.category === 'recette') recettes += l.amount;
+              else byCat[l.category] = (byCat[l.category] || 0) + l.amount;
+            }
+            const depenses = Object.values(byCat).reduce((a, b) => a + b, 0);
+            const catLabels: Record<string, string> = { achat: 'Achats', maintenance: 'Maintenance', salaire: 'Salaires', loyer: 'Loyer', energie: 'Énergie', eau: 'Eau', telecom: 'Télécom', divers: 'Divers' };
+            return (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                    <p className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Recettes</p>
+                    <p className="text-lg font-bold text-emerald-900">{formatCurrency(recettes)}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-center">
+                    <p className="text-[10px] font-bold text-rose-700 uppercase tracking-wider">Dépenses</p>
+                    <p className="text-lg font-bold text-rose-900">{formatCurrency(depenses)}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-center">
+                    <p className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider">Bilan net</p>
+                    <p className={`text-lg font-bold ${(recettes - depenses) >= 0 ? 'text-indigo-900' : 'text-rose-900'}`}>{formatCurrency(recettes - depenses)}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                    <p className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">Écritures</p>
+                    <p className="text-lg font-bold text-slate-900">{entries.length}</p>
+                  </div>
+                </div>
+                {Object.keys(byCat).length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => (
+                      <span key={cat} className="text-xs bg-slate-100 border border-slate-200 rounded-full px-3 py-1 font-semibold text-slate-700">
+                        {catLabels[cat] || cat} : <span className="text-rose-700">{formatCurrency(amt)}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="max-h-[380px] overflow-y-auto rounded-lg border border-slate-200">
+                  <table className="w-full text-xs text-left">
+                    <thead className="text-[10px] text-slate-500 uppercase bg-slate-50 sticky top-0 border-b border-slate-100">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">Date</th>
+                        <th className="px-3 py-2 font-semibold">Catégorie</th>
+                        <th className="px-3 py-2 font-semibold">Source</th>
+                        <th className="px-3 py-2 font-semibold">Libellé</th>
+                        <th className="px-3 py-2 font-semibold text-right">Montant</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {[...entries].reverse().slice(0, 80).map(l => (
+                        <tr key={l.id} className={`hover:bg-slate-50 ${l.category === 'recette' ? 'bg-emerald-50/40' : ''}`}>
+                          <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{new Date(l.date).toLocaleDateString('fr-FR')}</td>
+                          <td className="px-3 py-2">
+                            <span className={`font-bold ${l.category === 'recette' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                              {l.category === 'recette' ? '↘ Recette' : (catLabels[l.category] || l.category)}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2"><Badge variant="outline" className="text-[10px] capitalize">{l.source}</Badge></td>
+                          <td className="px-3 py-2 text-slate-600 max-w-[260px] truncate" title={l.label}>{l.label}</td>
+                          <td className={`px-3 py-2 text-right font-bold whitespace-nowrap ${l.category === 'recette' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {l.category === 'recette' ? '+' : '−'}{formatCurrency(l.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                      {entries.length === 0 && (
+                        <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500 italic">Aucune écriture sur cette période.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
+
+          {/* Saisie libre de charges (loyer, électricité, divers…) */}
+          <div className="pt-4 border-t border-slate-100">
+            <p className="text-sm font-bold text-slate-700 mb-2 flex items-center gap-2"><Wallet className="w-4 h-4 text-slate-500" /> Saisir une charge libre (loyer, énergie, divers…)</p>
+            <div className="flex flex-wrap gap-2">
+              <select value={newChargeCat} onChange={e => setNewChargeCat(e.target.value)} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm">
+                {CHARGE_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+              <input value={newChargeLabel} onChange={e => setNewChargeLabel(e.target.value)} placeholder="Libellé (ex : loyer décembre)" className="flex-1 min-w-[200px] h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" />
+              <input type="number" min="0" value={newChargeAmount} onChange={e => setNewChargeAmount(e.target.value)} placeholder="Montant GNF" className="w-40 h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" />
+              <Button disabled={!newChargeLabel.trim() || !(parseInt(newChargeAmount, 10) > 0)} onClick={() => {
+                addLedgerEntry({ category: newChargeCat as LedgerCategory, source: 'direction', label: newChargeLabel.trim(), amount: parseInt(newChargeAmount, 10) || 0 });
+                setNewChargeLabel(''); setNewChargeAmount('');
+              }} className="bg-slate-700 hover:bg-slate-800 h-9">
+                <Plus className="w-4 h-4 mr-1" /> Enregistrer la charge
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ═══ Module RH : effectif, contrats, paye — relié à la comptabilité ═══ */}
+      <Card className="border-teal-200 shadow-sm">
+        <CardHeader className="bg-teal-50/50 border-b border-teal-100">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <CardTitle className="text-lg flex items-center gap-2"><Users className="w-5 h-5 text-teal-600" /> Ressources Humaines</CardTitle>
+              <CardDescription>Effectif par rôle, contrats, salaires et paye mensuelle — chaque paye alimente le grand livre.</CardDescription>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setShowRH(!showRH)}>{showRH ? 'Réduire' : 'Gérer le personnel'}</Button>
+          </div>
+        </CardHeader>
+        <CardContent className="p-6 space-y-5">
+          {(() => {
+            const activeEmps = employees.filter(e => e.active);
+            const byRole: Record<string, number> = {};
+            for (const e of activeEmps) byRole[e.role] = (byRole[e.role] || 0) + 1;
+            const masseTotale = activeEmps.reduce((a, e) => a + e.salary, 0);
+            const monthSalaire = ledger.filter(l => l.category === 'salaire' && (period === 'all' || l.date.startsWith(period))).reduce((a, l) => a + l.amount, 0);
+            return (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 text-center">
+                  <p className="text-[10px] font-bold text-teal-700 uppercase tracking-wider">Effectif actif</p>
+                  <p className="text-lg font-bold text-teal-900">{activeEmps.length}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-center">
+                  <p className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider">Masse salariale / mois</p>
+                  <p className="text-lg font-bold text-indigo-900">{formatCurrency(masseTotale)}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-center">
+                  <p className="text-[10px] font-bold text-rose-700 uppercase tracking-wider">Salaires payés{period !== 'all' ? ' (période)' : ''}</p>
+                  <p className="text-lg font-bold text-rose-900">{formatCurrency(monthSalaire)}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                  <p className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">Rôles représentés</p>
+                  <p className="text-lg font-bold text-slate-900">{Object.keys(byRole).length}</p>
+                </div>
+              </div>
+            );
+          })()}
+
+          {showRH && (
+            <>
+              {/* Liste des employés */}
+              <div className="rounded-lg border border-slate-200 overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="text-[10px] text-slate-500 uppercase bg-slate-50 border-b border-slate-100">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Employé</th>
+                      <th className="px-3 py-2 font-semibold">Rôle</th>
+                      <th className="px-3 py-2 font-semibold">Contrat</th>
+                      <th className="px-3 py-2 font-semibold text-right">Salaire mensuel</th>
+                      <th className="px-3 py-2 font-semibold text-center">Paye {payeMonth}</th>
+                      <th className="px-3 py-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {employees.map(e => {
+                      const paid = e.paidMonths.includes(payeMonth);
+                      return (
+                        <tr key={e.id} className={`hover:bg-slate-50 ${e.active ? '' : 'opacity-50'}`}>
+                          <td className="px-3 py-2 font-semibold text-slate-800">{e.name}</td>
+                          <td className="px-3 py-2 capitalize text-slate-600">{e.role.replace('_', ' ')}</td>
+                          <td className="px-3 py-2"><Badge variant="outline" className="text-[10px]">{e.contractType}</Badge></td>
+                          <td className="px-3 py-2 text-right font-bold text-slate-700">{formatCurrency(e.salary)}</td>
+                          <td className="px-3 py-2 text-center">
+                            {paid
+                              ? <Badge variant="success" className="text-[10px]">Payé</Badge>
+                              : <Badge variant="warning" className="text-[10px]">En attente</Badge>}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {e.active && (
+                              <button type="button" onClick={() => setEmployees(prev => prev.map(x => x.id === e.id ? { ...x, active: false } : x))} className="text-[10px] text-rose-600 hover:underline font-semibold">Désactiver</button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {employees.length === 0 && (
+                      <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500 italic">Aucun employé enregistré — ajoutez le personnel ci-dessous.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Ajout employé */}
+              <div className="flex flex-wrap gap-2 items-end p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nom complet</label>
+                  <input value={newEmpName} onChange={e => setNewEmpName(e.target.value)} placeholder="Ex : Dr Camara" className="h-9 w-44 rounded-md border border-slate-300 bg-white px-3 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Rôle</label>
+                  <select value={newEmpRole} onChange={e => setNewEmpRole(e.target.value)} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm capitalize">
+                    {['medecin', 'infirmier', 'sage_femme', 'laborantin', 'radiologue', 'pharmacien', 'caissier', 'receptionniste', 'comptable', 'directeur_financier', 'technicien', 'autre'].map(r => (
+                      <option key={r} value={r}>{r.replace('_', ' ')}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Contrat</label>
+                  <select value={newEmpContract} onChange={e => setNewEmpContract(e.target.value as 'CDI' | 'CDD' | 'Vacataire' | 'Stage')} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm">
+                    {['CDI', 'CDD', 'Vacataire', 'Stage'].map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Salaire mensuel (GNF)</label>
+                  <input type="number" min="0" value={newEmpSalary} onChange={e => setNewEmpSalary(e.target.value)} placeholder="1500000" className="h-9 w-36 rounded-md border border-slate-300 bg-white px-3 text-sm" />
+                </div>
+                <Button disabled={!newEmpName.trim() || !(parseInt(newEmpSalary, 10) > 0)} onClick={() => {
+                  setEmployees(prev => [...prev, {
+                    id: `EMP-${Date.now()}`,
+                    name: newEmpName.trim(),
+                    role: newEmpRole,
+                    contractType: newEmpContract,
+                    salary: parseInt(newEmpSalary, 10) || 0,
+                    hiredAt: new Date().toISOString(),
+                    active: true,
+                    paidMonths: [],
+                  }]);
+                  setNewEmpName(''); setNewEmpSalary('');
+                }} className="bg-teal-600 hover:bg-teal-700 h-9">
+                  <Plus className="w-4 h-4 mr-1" /> Ajouter l&apos;employé
+                </Button>
+              </div>
+
+              {/* Générer la paye du mois */}
+              <div className="flex flex-wrap gap-3 items-center pt-3 border-t border-slate-100">
+                <label className="text-sm font-bold text-slate-700">Paye du mois :</label>
+                <input type="month" value={payeMonth} onChange={e => setPayeMonth(e.target.value)} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm" />
+                <Button onClick={() => {
+                  const toPay = employees.filter(e => e.active && !e.paidMonths.includes(payeMonth));
+                  if (toPay.length === 0) return;
+                  const alreadyLocal: string[] = [];
+                  for (const emp of toPay) {
+                    addLedgerEntry({ category: 'salaire', source: 'rh', label: `Salaire ${payeMonth} — ${emp.name} (${emp.role.replace('_', ' ')})`, amount: emp.salary });
+                    alreadyLocal.push(emp.id);
+                  }
+                  setEmployees(prev => prev.map(x => toPay.some(t => t.id === x.id) ? { ...x, paidMonths: [...x.paidMonths, payeMonth] } : x));
+                }} className="bg-teal-600 hover:bg-teal-700">
+                  <Wallet className="w-4 h-4 mr-2" /> Générer la paye ({employees.filter(e => e.active && !e.paidMonths.includes(payeMonth)).length} à payer)
+                </Button>
+                <p className="text-xs text-slate-500">Chaque salaire généré crée une écriture <span className="font-bold text-rose-700">salaire</span> dans le grand livre — aucune double paye possible (mois marqué par employé).</p>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
     </div>
   );

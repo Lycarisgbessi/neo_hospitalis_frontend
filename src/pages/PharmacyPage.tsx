@@ -22,7 +22,7 @@ interface DeliveryRow {
 }
 
 export default function PharmacyPage() {
-  const { patients, orders, completeOrder, updateStockItem, updatePatient, purchaseOrders, addPurchaseOrder, currentUser, pharmacyStock, setPharmacyStock, pushPatientRecord, hospitalProfile, storePatientPdf } = useApp();
+  const { patients, orders, completeOrder, updateStockItem, updatePatient, purchaseOrders, addPurchaseOrder, updatePurchaseOrder, currentUser, pharmacyStock, setPharmacyStock, pushPatientRecord, hospitalProfile, storePatientPdf, suppliers, addSupplier, removeSupplier, recordStockMovement, addLedgerEntry } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -45,6 +45,12 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
   const [observations, setObservations] = useState('');
   // Refonte flux : reçu de dispensation (imprimable) après confirmation
   const [receipt, setReceipt] = useState<ReturnType<typeof buildDispensationReceipt> | null>(null);
+  // Gestion de la pharmacie : réception PO, fournisseurs, péremption
+  const [receivingPOId, setReceivingPOId] = useState<string | null>(null);
+  const [receivedQtys, setReceivedQtys] = useState<Record<string, number>>({});
+  const [newSupplierName, setNewSupplierName] = useState('');
+  const [newSupplierPhone, setNewSupplierPhone] = useState('');
+  const [newSupplierCat, setNewSupplierCat] = useState<'pharmacie' | 'laboratoire' | 'imagerie' | 'general'>('pharmacie');
 
   // Recherche fonctionnelle dans le stock persistant
   const [stockSearch, setStockSearch] = useState('');
@@ -178,6 +184,37 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
       : 'Aucun médicament délivré (indisponible) — l\'ordonnance reste à compléter.');
   };
 
+  // Gestion de la péremption : retirer un lot expiré (tracé)
+  const retireExpired = (item: StockItem) => {
+    recordStockMovement({ service: 'pharmacie', itemId: item.id, itemName: item.name, kind: 'peremption', qty: item.quantity, note: 'Lot expiré retiré du stock' });
+    updateStockItem(item.id, { quantity: 0 });
+    toast.success(`${item.name} — lot expiré retiré (${item.quantity} unités tracées).`);
+  };
+
+  // Réception de marchandise d'un PO approuvé → incrément stock + LedgerEntry achat
+  const handleReceivePO = (poId: string) => {
+    const po = purchaseOrders.find(x => x.id === poId);
+    if (!po || po.status !== 'approved') return;
+    const meds = parseOrderMeds(po.items);
+    for (const med of meds) {
+      const match = pharmacyStock.find(st => st.name.toLowerCase() === med.name.toLowerCase());
+      if (match) {
+        updateStockItem(match.id, { quantity: match.quantity + med.qty });
+        recordStockMovement({ service: 'pharmacie', itemId: match.id, itemName: match.name, kind: 'entree', qty: med.qty, note: `Réception PO ${po.id}` });
+      } else {
+        const newId = generateId('STK-NEW');
+        setPharmacyStock([...pharmacyStock, { id: newId, name: med.name, quantity: med.qty, unit: 'unité', threshold: 10, costPrice: 0 }]);
+        recordStockMovement({ service: 'pharmacie', itemId: newId, itemName: med.name, kind: 'entree', qty: med.qty, note: `Réception PO ${po.id} (nouvel article)` });
+      }
+    }
+    updatePurchaseOrder(poId, { status: 'completed' });
+    // NB : la dépense 'achat' est déjà écrite au grand livre à l'APPROBATION du PO
+    // (AppContext.updatePurchaseOrder) — la réception ne réécrit pas (pas de double).
+    toast.success('Marchandise réceptionnée — stock incrémenté (dépense déjà comptabilisée à l\u2019approbation).');
+    setReceivingPOId(null);
+    setReceivedQtys({});
+  };
+
   const handleRestock = () => {
     // Remet à niveau les articles dont la quantité est sous le seuil d'alerte.
     setPharmacyStock(pharmacyStock.map(it => ({
@@ -278,6 +315,74 @@ const paidOrders = pharmacyOrders.filter(o => o.status === 'paid');
         </div>
         
         <div className="space-y-6">
+          {/* Gestion : fournisseurs, réception PO, péremption, compta pharmacie */}
+          <Card className="border-blue-200 shadow-sm">
+            <CardHeader className="bg-blue-50/50 border-b border-blue-100">
+              <CardTitle className="text-lg">📋 Gestion de la Pharmacie</CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 space-y-4">
+              {/* Comptabilité pharmacie */}
+              {(() => {
+                const encaissements = orders.filter(o => o.type === 'pharmacy' && (o.status === 'paid' || o.status === 'completed')).reduce((a, o) => a + (o.fee || 0), 0);
+                const depenses = purchaseOrders.filter(po => po.service === 'pharmacie' && po.status === 'completed').reduce((a, po) => a + po.amount, 0);
+                return (
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                      <p className="text-[10px] font-bold text-emerald-700 uppercase">Encaissements</p>
+                      <p className="text-sm font-bold text-emerald-900">{encaissements.toLocaleString('fr-GN')} FG</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200">
+                      <p className="text-[10px] font-bold text-red-700 uppercase">Dépenses (achats)</p>
+                      <p className="text-sm font-bold text-red-900">{depenses.toLocaleString('fr-GN')} FG</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200">
+                      <p className="text-[10px] font-bold text-blue-700 uppercase">Marge</p>
+                      <p className="text-sm font-bold text-blue-900">{(encaissements - depenses).toLocaleString('fr-GN')} FG</p>
+                    </div>
+                  </div>
+                );
+              })()}
+              {/* Péremption : retirer les lots expirés */}
+              {expiredItems.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-red-700">Lots expirés — retrait du stock :</p>
+                  {expiredItems.map(it => (
+                    <div key={it.id} className="flex items-center justify-between text-xs bg-red-50 rounded-lg px-3 py-2">
+                      <span className="text-red-800 font-medium">{it.name} ({it.quantity} {it.unit})</span>
+                      <button type="button" onClick={() => retireExpired(it)} className="text-[11px] font-bold text-red-600 hover:text-red-800 underline">Retirer (tracé)</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {/* Réception PO approuvés */}
+              {purchaseOrders.filter(po => po.service === 'pharmacie' && po.status === 'approved').length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-blue-800">Bons de commande APPROUVÉS — à réceptionner :</p>
+                  {purchaseOrders.filter(po => po.service === 'pharmacie' && po.status === 'approved').map(po => (
+                    <div key={po.id} className="flex items-center justify-between text-xs bg-blue-50 rounded-lg px-3 py-2">
+                      <span className="truncate flex-1">{po.id} — {po.items.slice(0, 40)} ({po.amount.toLocaleString('fr-GN')} FG)</span>
+                      <button type="button" onClick={() => handleReceivePO(po.id)} className="ml-2 text-[11px] font-bold text-blue-600 hover:text-blue-800 underline shrink-0">Réceptionner</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {/* Fournisseurs */}
+              <div className="space-y-1.5">
+                <p className="text-xs font-bold text-slate-700">Fournisseurs ({suppliers.length})</p>
+                {suppliers.map(sup => (
+                  <div key={sup.id} className="flex items-center justify-between text-xs bg-slate-50 rounded-lg px-3 py-1.5">
+                    <span className="font-medium text-slate-700">{sup.name} <span className="text-slate-400">({sup.category})</span></span>
+                    <button type="button" onClick={() => removeSupplier(sup.id)} className="text-red-400 hover:text-red-600 font-bold">×</button>
+                  </div>
+                ))}
+                <div className="flex gap-2">
+                  <input value={newSupplierName} onChange={e => setNewSupplierName(e.target.value)} placeholder="Nom du fournisseur..." className="flex-1 h-8 rounded-md border border-slate-200 bg-white px-2 text-xs" />
+                  <button type="button" disabled={!newSupplierName.trim()} onClick={() => { addSupplier({ name: newSupplierName.trim(), category: newSupplierCat }); setNewSupplierName(''); }} className="px-3 rounded-md bg-slate-700 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-40">+</button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="border-b border-slate-100 bg-slate-50/50">
               <CardTitle className="text-lg">État des Stocks</CardTitle>

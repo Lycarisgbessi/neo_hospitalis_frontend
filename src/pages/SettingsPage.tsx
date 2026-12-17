@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { useApp, ModuleType, ServiceBudgets, HospitalProfile, UserRole, generateId, hashPassword } from '../context/AppContext';
+import { useApp, ModuleType, ServiceBudgets, HospitalProfile, UserRole, generateId, hashPassword, PRICING_CATALOG } from '../context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { Settings, SwitchCamera, Activity, Power, Coins, Trash2, Building2, Users, UserPlus, ShieldCheck, Download, Upload, GitMerge, Archive, Link2, BedDouble, Plus } from 'lucide-react';
 import { Button } from '../components/ui/Button';
@@ -23,7 +23,7 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog, tenants, tenant, tenantSlug , beds, addBed, removeBed } = useApp();
+  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog, tenants, tenant, tenantSlug , beds, addBed, removeBed, getPricing, setPricing } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
@@ -31,6 +31,19 @@ export default function SettingsPage() {
   const [newBedRoom, setNewBedRoom] = useState('');
   const [newBedType, setNewBedType] = useState<'lit_standard' | 'lit_gyneco' | 'lit_pediatrie' | 'lit_reanimation'>('lit_standard');
   const [profileDraft, setProfileDraft] = useState<HospitalProfile>(hospitalProfile);
+  // Tarifs éditables : brouillon par clé (sinon valeur courante getPricing)
+  const [priceDraft, setPriceDraft] = useState<Record<string, string>>({});
+  const PRICE_LABELS: Record<string, string> = {
+    general: 'Consultation — Médecine Générale',
+    cardiologie: 'Consultation — Cardiologie',
+    gynecologie: 'Consultation — Gynécologie',
+    pediatrie: 'Consultation — Pédiatrie',
+    chirurgie: 'Consultation — Chirurgie',
+    pharmacy: 'Pharmacie (fonctionnement)',
+    lab: 'Laboratoire (par examen)',
+    imagerie: 'Imagerie (par acte)',
+    nursing: 'Acte de soins infirmiers',
+  };
   // Sécurité du compte : changement de mot de passe par l'utilisateur connecté
   const [pwdOld, setPwdOld] = useState('');
   const [pwdNew, setPwdNew] = useState('');
@@ -252,6 +265,51 @@ export default function SettingsPage() {
             <p className="text-xs text-slate-400 mt-2">
               {tenants.length} établissement(s) enregistré(s) sur ce navigateur{tenant ? ` — vous gérez « ${tenant.name} »` : ''}.
             </p>
+          </CardContent>
+        </Card>
+
+<Card className="border-amber-200">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-amber-900">
+              <Coins className="w-5 h-5" /> Tarifs de l&apos;établissement
+            </CardTitle>
+            <CardDescription>Prix appliqués à la caisse, aux ordonnances, bons d&apos;examen et actes de soins — modifiables à tout moment.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-3">
+            {Object.keys(PRICING_CATALOG).map(key => {
+              const current = priceDraft[key] !== undefined ? priceDraft[key] : String(getPricing(key));
+              const edited = priceDraft[key] !== undefined && parseInt(priceDraft[key], 10) !== getPricing(key);
+              return (
+                <div key={key} className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-slate-200 bg-white">
+                  <span className="text-sm font-medium text-slate-700">{PRICE_LABELS[key] || key} <span className="text-[10px] text-slate-400 font-mono">({key})</span></span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="number"
+                      min={0}
+                      value={current}
+                      onChange={e => setPriceDraft(prev => ({ ...prev, [key]: e.target.value }))}
+                      className="h-9 w-36 rounded-md border border-slate-300 bg-white px-3 text-sm text-right font-semibold"
+                      aria-label={`Tarif ${key}`}
+                    />
+                    <span className="text-xs text-slate-400 font-bold">GNF</span>
+                    <Button size="sm" disabled={!edited} onClick={() => {
+                      setPricing(key, parseInt(priceDraft[key], 10) || 0);
+                      setPriceDraft(prev => { const n = { ...prev }; delete n[key]; return n; });
+                      toast.success(`Tarif « ${PRICE_LABELS[key] || key} » mis à jour.`);
+                    }} className={edited ? 'bg-amber-600 hover:bg-amber-700' : ''}>
+                      Enregistrer
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="pt-2 flex justify-end">
+              <Button variant="outline" size="sm" onClick={() => {
+                for (const k of Object.keys(PRICING_CATALOG)) setPricing(k, PRICING_CATALOG[k]);
+                setPriceDraft({});
+                toast.success('Tarifs par défaut restaurés.');
+              }}>Restaurer les tarifs par défaut</Button>
+            </div>
           </CardContent>
         </Card>
 

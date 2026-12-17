@@ -1,62 +1,112 @@
-# PLAN — Maternité P0 : Partogramme temps réel + Protocoles d'urgence + Checklist OMS bloquante + Certificats officiels
+# PLAN — Couche administrative complète : ambulatoire/RDV, tarifs, plan de suivi infirmier, pharmacie complète, labo kits+inventaire, RH, et comptabilité générale corrélée
 
 ## Contexte
-La grille NIV.2 (`audit-gyneco-obstetrique-niv2.md`, scénarios G2-126→200, 289/290) a identifié 3 chantiers P0 pour atteindre le niveau des HIS obstétricaux de référence (OpenMRS / WHO) : le **partogramme temps réel complet** (S6 — cœur opérationnel de la salle de naissance), les **protocoles d'urgence cochables chronométrés** (S8 — éclampsie, HPP, dystocie, cordon, sepsis) et la **checklist OMS de sécurité chirurgicale bloquante** (S9), plus les **certificats officiels** (naissance `G2-289`, décès `G2-290`). Périmètre validé : **P0 complet + certificats**, partogramme dans une **nouvelle page /salle-naissance** (vue multi-parturientes). Aucun refonte d'architecture (épisodes de grossesse exclus — P1).
+Compléter la partie administrative de bout en bout :
+1. **Ambulatoire** : patient traité sans hospitalisation → **tout ce qui a été demandé sorti en papier** (dossier + ordonnance + bons PDF téléchargeables/imprimables) — il fait les examens ici (infos déjà au labo/pharmacie/imagerie, il paie à la caisse) **ou ailleurs** (documents papier emportés) ; et un **RDV futur prescrit par le médecin** à la clôture, transmis à la réception.
+2. **Réception/Planning** : gestion des RDV de l'hôpital et de tous les médecins ; les retours programmés sont pris en compte.
+3. **Tarifs** : renseigner/modifier les prix de toutes les actions (PRICING_CATALOG est en dur, non éditable).
+4. **Salles d'hospitalisation** : ce sont les **infirmiers qui ont la main** — le médecin leur donne des **objectifs de soins** par patient hospitalisé, le type de suivi à faire, tout répertorié pour voir l'évolution ; traçabilité complète dans le dossier (constantes, médicaments, soins).
+5. **Pharmacie** : gestion complète — stock, **fournisseurs**, commandes selon ruptures/péremptions anticipées, budget alloué (consommé), comptabilité pharmacie (achats vs encaissements).
+6. **Laboratoire** : **kits de réactifs par examen** (NFS → liste réactifs/matériel) décrémentés à chaque examen, **inventaire journalier** (corrélation inventaire ↔ documentation), **pertes/casses/expirations** tracées, comptabilité = dépenses uniquement (réactifs + maintenance), budget alloué.
+7. **Imagerie** : comptabilité = dépenses (maintenance, réactifs/films, appareils).
+8. **Comptabilité générale** : corrélation dépenses/recettes/budgets de tous les modules + **masse salariale** + charges libres (loyer, électricité…) — flexible, par période.
+9. **Module RH** : effectif par rôle, contrats, salaires, modalités et échéances de paye — relié à la comptabilité.
 
-## PHASE A — Modèle de données (`src/context/AppContext.tsx`)
-1. Interface `LaborMeasurement` : `{ id, time, kind: 'bcf'|'ta'|'pulse'|'temp'|'dilatation'|'station'|'contractions'|'urine'|'med'|'iv'|'mec'|'perteSang'|'pain', value: string, note? }`
-2. Interface `Labor` (session de travail) : `{ id, patientId, openedAt, closedAt?, status: 'active'|'closed', measurements: LaborMeasurement[], babyBorn?: { sexe, poids, apgar1, apgar5 }, outcome?: 'naissance'|'cesarienne'|'transfert' }`
-3. Nouvel état `useLocalStorage<Labor[]>('hospi_labors', [])` + actions : `openLabor(patientId)` (1 session active par patiente), `addLaborMeasurement(laborId, kind, value, note?)` (persistance immédiate — scénario G2-153), `closeLabor(laborId, outcome)` (archivage du partogramme complet comme `medicalRecords` type `'partogramme'` sur le dossier de la mère).
-4. Interface `EmergencyProtocol` : `{ id, patientId, type: 'eclampsie'|'hpp'|'dystocie'|'cordon'|'sepsis', startedAt, steps: { id, label, doneAt? }[], outcome? }` — état `'hospi_protocols'` + actions : `startEmergencyProtocol(patientId, type)` (génère les steps depuis les templates), `toggleProtocolStep(protocolId, stepId)` (horodate chaque step), `closeEmergencyProtocol(protocolId, outcome)` (archivé `medicalRecords` type `'protocole_urgence'`).
-5. Extension de l'opération du bloc (BlocPage) : le record `'operation'` gagne `checklist: { signIn: {id,label,doneAt?}[], timeOut: [...], signOut: [...] }`, `blood: { requested, reserved, received }`, `counts: { initial, beforeClose }`, `durationMin` (début/fin tracés).
-6. Audit : `pushAudit` (réutilisé tel quel) sur openLabor, closeLabor, startEmergencyProtocol, closeEmergencyProtocol, archivage d'opération.
-7. Exposition des nouveaux états/actions dans `AppState` + valeur mémoïsée (pattern existant).
+### Constats d'exploration (l'existant à réutiliser/étendre)
+- **Budgets** : `ServiceBudgets` (Record<service, number>, défaut 50M GNF ×4), consommation = PO+devis `approved` uniquement, cumul sans filtre mensuel (FinancePage:29-36)
+- **PO** : `items` texte libre, `status: pending→approved/rejected` (FinancePage:11), **`completed` jamais utilisé**, pas de réception → stock, pas de fournisseur
+- **Devis maintenance** : LabPage:204/ImageriePage:164 → FinancePage:15 ; `completed` jamais utilisé
+- **Appointment** : modèle complet (statuts, conflit, retard) mais créé **uniquement par la Réception**, planifié par service sans `doctorId`, jamais prescrit depuis une consultation
+- **PRICING_CATALOG** en dur (AppContext:13-23) — consommé par CashierPage:75, useConsultationWorkflow:110/118/128, DoctorPage:415, GynecoPage:665, PediatriePage:491, ReceptionPage:310
+- **Stock pharmacie** : StockItem sans `costPrice` ; FEFO ✓ ; péremption affichée mais jamais retirée ; réassort simulé `threshold*5` sans traçabilité
+- **Labo/imagerie** : AUCUN stock, aucun kit (grep `kit` = unité de vente uniquement), aucun inventaire, aucun fournisseur ; PO texte libre
+- **DoctorPage processCloturer** : pas de champ RDV ; PDF ambulatoires déjà générés par prescription (buildOrdonnancePdf/buildBonExamenPdf → storePatientPdf) — il manque le **paquet complet à la clôture**
+- **NursePage** : constantes hospitalisés ✓ + actes nursing ✓ ; **pas d'objectifs de soins** ; `OrderType 'hospitalization'` défini mais jamais instancié
+- **Users sans salaire** ; aucun Employee ; FinancePage sans grand livre ni périodes ni charges libres
 
-## PHASE B — Lib pure (`src/lib/partogramme.ts` + `partogramme.test.ts`)
-- `WHO_LINES` : ligne d'alerte = 4 cm puis +1 cm/h ; ligne d'action = alerte +2 h (scénario G2-135).
-- `checkWhoAlert(points)` : franchissement des lignes → message actionnable (augmentatrices/césarienne — G2-136).
-- `overdueMeasurements(labor)` : timers — BCF > 30 min, TA > 30 min, T° > 120 min (G2-128/129/130).
-- `phaseDurations(labor)` : durée phase latente/active/expulsion (G2-149, seuil dilatation 4 cm).
-- `PROTOCOL_STEPS` : templates par protocole — **éclampsie** (MgSO4 4 g IV loading → contrôle réflexes patellaires AVANT chaque dose suivante [ordre bloquant] → 10 g IM ×2 fesses → gluconate de calcium dispo → diurèse ≥ 25 ml/h / RR ≥ 12), **HPP** (oxytocine 10 UI IVL → massage utérin → perfusion ocytocine → Misoprostol 800 µg sublingual → ballon tampon → chirurgie — G2-174), **dystocie épaules** (appel → McRoberts → pression suprapubienne → manœuvres internes — G2-177), **cordon** (genoux-poitrine → remplissage → bloc immédiat — G2-178), **sepsis** (2 hémocultures → antibio < 1 h — G2-179 avec timer).
-- `criticalMgso4Gate(steps)` : la step « réflexes patellaires présents » doit être cochée avant « dose suivante » (garde-fou G2-172).
-- ~15 tests unitaires (lignes OMS, timers, durées, templates, gate).
+---
 
-## PHASE C — UI `src/pages/PartogrammePage.tsx` (nouvelle route `/salle-naissance`)
-- **Vue tableau de la salle** : toutes les sessions actives — patiente, durée du travail, dernière BCF + timer en rouge si retard, dernière dilatation, protocoles actifs (G2-150). Bascule en un clic.
-- **Vue partogramme d'une parturiente** :
-  - En-tête : identité + G/P + score de risque (antécédents via historyCards) + protocole actif en bandeau.
-  - **Saisie au chevet** : rangée de boutons géants par type de mesure → champ numérique inline → `addLaborMeasurement` (< 5 s par mesure, G2-127).
-  - **Graphique SVG OMS complet** (extension du SVG existant de `GynecoPage` — pattern `partogramme` déjà en place) : dilatation 0-10 sur l'axe Y, temps sur X, polyline + points, **lignes d'alerte (rose) et d'action (rouge)**, BCF en second axe, quadrants de contractions.
-  - **Timers de surveillance** : bandeaux rouges si BCF > 30 min / TA > 30 min / T° > 2 h (G2-128-130).
-  - Liste chronologique groupée par type + médicaments/IV saisis comme mesures (`med`/`iv` avec libellé — G2-137/138).
-  - **Clôture** : si naissance → formulaire bébé (dateNaissance/sexe/poids/apgar1/apgar5 — G2-158) → pré-remplit le CR accouchement (consultation `specialtyData` accouchement + bébé lié via la logique `createBabyRecord` existante + forfait VB/césarienne existant) ; sinon outcome césarienne/transfert ; archivage `'partogramme'` au dossier + fermeture session.
-  - **Aperçu imprimable** fenêtre autonome (pattern `printBracelet` de ReceptionPage) conforme OMS A4 (G2-146).
-- Route `/salle-naissance` dans `src/App.tsx` (`ProtectedRoute allowedRoles={['medecin','sage_femme','super_admin']}`) + entrées de nav dans `src/layouts/DashboardLayout.tsx` (sage_femme, medecin gyneco, super_admin).
+## PHASE A — Socle de données : tarifs éditables, fournisseurs, mouvements de stock, ledger
 
-## PHASE D — Protocoles d'urgence (UI dans `src/pages/GynecoPage.tsx`)
-- Bouton « 🚨 Protocole d'urgence » dans l'en-tête patiente (à côté de « Dicter ») → dialog de choix du type → `startEmergencyProtocol`.
-- Panneau protocole actif : steps cochables horodatés (heure de chaque étape), timer global depuis `startedAt`, garde-fou MgSO4 (G2-172), bouton fermer avec outcome.
-- Bandeau rouge permanent « PROTOCOLE ACTIF — [type] » dans l'en-tête tant que non fermé + visible dans la vue salle de naissance (G2-183 near-miss : champ outcome « near-miss » possible à la fermeture).
+1. **Tarifs éditables par établissement** :
+   - État `hospi_<slug>_pricing` (`Record<string, number>`, défaut = PRICING_CATALOG) + action `getPricing()` / `setPricing(key, value)` dans AppContext
+   - Tous les consommateurs passent par `getPricing(key)` : CashierPage:75, useConsultationWorkflow:110/118/128, DoctorPage:415, GynecoPage:665, PediatriePage:491, ReceptionPage:310/318
+   - **SettingsPage** : nouvelle carte « Tarifs de l'établissement » — liste éditable (consultations par service, lab, imagerie, nursing, forfaits obstétriques) + restauration des défauts
+2. **Fournisseurs** : `hospi_<slug>_suppliers` — `Supplier { id, name, phone?, category: 'pharmacie'|'laboratoire'|'imagerie'|'general' }` + actions CRUD ; gestion dans PharmacyPage (carte fournisseurs) ; PO gains `supplierId?/supplierName?`
+3. **Mouvements de stock** : `hospi_<slug>_stockMovements` — `StockMovement { id, date, service: 'pharmacie'|'laboratoire'|'imagerie', itemId, itemName, kind: 'entree'|'sortie'|'perte'|'casse'|'peremption'|'ajustement', qty, note?, by }` + action `recordStockMovement(m)` (écrite à chaque décrément/entrée/ajustement)
+4. **Grand livre** : `hospi_<slug>_ledger` — `LedgerEntry { id, date, category: 'recette'|'achat'|'maintenance'|'salaire'|'loyer'|'energie'|'eau'|'divers'|'transport', source: 'caisse'|'pharmacie'|'laboratoire'|'imagerie'|'rh'|'direction', label, amount (positif=décaissé pour les dépenses), ref?, by }` + action `addLedgerEntry(e)`
+5. **TENANT_SCOPED_SUFFIXES** : ajouter `suppliers, stockMovements, ledger, labStock, labKits, labInventory, employees, pricing, payroll`
+6. **PDF RDV** : `buildRdvPdf` (documents.ts) — petite carte RDV imprimable (patient, date/heure, service, motif)
 
-## PHASE E — Checklist OMS bloquante (`src/pages/BlocPage.tsx`)
-- Extension du dialog d'intervention : 3 sections cochables — **Sign In** (identité, site, consentement, allergies, jeûne, ASA — G2-186), **Time Out** (équipe annoncée, antibio < 60 min, imagerie — G2-187), **Sign Out** (comptage compresses/aiguilles, spécimens, pertes — G2-188) + **comptage** initial/avant fermeture (G2-193) + **unités de sang** demandées/réservées/reçues (G2-191).
-- Le bouton « Archiver l'intervention » est **désactivé** tant que les 3 phases ne sont pas cochées à 100 % (garde-fou G2-189).
-- Heure d'antibio tracée + alerte si > 60 min après incision (G2-190).
+## PHASE B — Ambulatoire : paquet papier + RDV prescrit
 
-## PHASE F — Certificats officiels (pattern `printBracelet`)
-- **Certificat de naissance** : dans le bloc accouchement (GynecoPage) dès que `dateNaissance` est renseignée → bouton « Certificat de naissance » → fenêtre d'impression autonome : identité de la mère, date/heure de naissance, sexe, poids, lieu, déclarant (G2-289).
-- **Certificat de décès** : dans le flux `declareDeath` (GynecoPage) après confirmation → certificat imprimable : nom, date, type (maternel/mort-né), note/cause, médecin déclarant (G2-290).
+1. **RDV à la clôture** : dans le dialog de clôture (issue Guérison), bloc optionnel **« Prochain rendez-vous »** (date, heure, service pré-rempli = service courant, motif) → à la confirmation : `addAppointment({ ..., doctorName: currentUser.name, createdBy: 'Dr X (consultation)' })` + `buildRdvPdf` stocké au dossier — le RDV apparaît automatiquement dans l'agenda Réception
+2. **`Appointment.doctorName?`** ajouté ; ReceptionPage agenda : colonne Médecin + filtre par médecin et par date ; section « Planning » groupée par date (tous les RDV scheduled de l'hôpital)
+3. **Paquet ambulatoire** : dans le dialog de clôture Guérison, bloc **« Sortie ambulatoire — documents papier »** listant les PDF de l'épisode (ordonnance, bons, dossier…) avec **« Télécharger tout »** (boucle de téléchargement) — le patient repart avec tout le papier s'il fait les examens ailleurs
+4. **ReceptionPage agenda** : les RDV `scheduled` du jour sont visibles dans le tableau de bord réception (accueils du jour) ; badge RDV sur les patients attendus
 
-## PHASE G — Tests & vérification
-1. `npx tsc --noEmit` après chaque phase.
-2. Tests unitaires : `src/lib/partogramme.test.ts` (~15 tests : lignes OMS, timers overdue, durées de phase, templates de protocoles, gate MgSO4).
-3. `npm test` → tous verts (76 existants + nouveaux).
-4. Nouveau runner E2E `e2e-audit-go2.mjs` (~20 steps, pattern `e2e-audit-go.mjs`) : admission parturiente → ouverture travail → mesures dilatation 4→6→9 → franchissement ligne OMS alertée → timer BCF → protocole éclampsie complet (gate réflexes) → clôture naissance → CR pré-rempli + bébé lié + forfait → checklist bloc bloquante (archivage refusé si incomplet, puis complet) → certificat naissance imprimable → certificat décès → entrées audit. **Objectif 20/20.**
-5. Non-régression : `e2e-audit1.mjs`, `e2e-audit1-flux.mjs`, `e2e-audit300-s03/s05.mjs`, `e2e-audit-go.mjs`, `e2e-audit-his.mjs` — tous verts.
-6. Mise à jour de `audit-gyneco-obstetrique-niv2.md` : scénarios G2-126→200, 289/290 marqués **✅ CORRIGÉ** dans la synthèse P0.
-7. Commit final + push.
+## PHASE C — Plan de suivi infirmier (objectifs de soins)
+
+1. **`hospi_<slug>_careObjectives`** — `CareObjective { id, patientId, patientName, label, status: 'todo'|'done', createdAt, createdBy, doneAt?, doneBy?, note? }`
+2. **Prescription par le médecin** : dans `processHospitaliser` (DoctorPage + GynecoPage), champ **« Objectifs de soins / consignes infirmières »** (textarea, une ligne = un objectif) → crée les CareObjective + toast
+3. **NursePage** : nouvelle Card « Objectifs de soins — patients hospitalisés » : objectifs `todo` par patient avec **« Marquer fait »** (+ note) → status `done` + record `soin_infirmier` (traçabilité dossier) ; objectifs faits consultables
+4. **SallesPage** : panneau dossier affiche les objectifs `todo`/`done` du patient (l'évolution)
+5. **RecordsTimeline** : rendu `soin_objectif`? NON — la traçabilité passe par les records `soin_infirmier` existants ✓
+
+## PHASE D — Pharmacie complète : fournisseurs, réception PO, péremption, budget
+
+1. **StockItem gains `costPrice?: number`** (prix d'achat) ; DRUG_CATALOG gains `cost?` ; defaultPharmacyStock alimenté avec costPrice ≈ 60 % du prix de vente
+2. **Carte Fournisseurs** dans PharmacyPage : liste + ajout/suppression (Supplier registry)
+3. **PO enrichi** : `supplierName?` — modal PO pharmacie : select fournisseur + items texte ; FinancePage validation inchangée
+4. **Réception de marchandise** (nouveau) : dans PharmacyPage, les PO `approved` gagnent un bouton **« Réceptionner »** → dialog de saisie des quantités reçues (parse `parseOrderMeds`) → pour chaque ligne : match stock (resolveStockItems) → incrément (nouveau costPrice si nouvel item) → `recordStockMovement('entree')` → `updatePurchaseOrder(id, { status: 'completed' })` → **LedgerEntry dépense 'achat' source pharmacie** (consommation budget réelle)
+5. **Péremption gérée** : lots expirés → bouton **« Retirer du stock »** → quantity 0 + `recordStockMovement('peremption')` (traçabilité complète)
+6. **Comptabilité pharmacie** (carte dans PharmacyPage) : **Encaissements** = Σ fees des ordres pharmacie `paid`/`completed` ; **Dépenses** = Σ PO completed + entrees valorisées au costPrice ; **Marge** = encaissements − coût ; + budget pharmacie consommé (lien FinancePage)
+
+## PHASE E — Laboratoire : kits, décrément, inventaire, pertes, budget
+
+1. **`hospi_<slug>_labStock`** — `LabStockItem { id, name, quantity, unit, threshold, expiry?, costPrice? }` (réactifs/consommables) — seeded avec quelques réactifs (EDTA, kits NFS base, glucose…) ; CRUD dans LabPage
+2. **`hospi_<slug>_labKits`** — `LabKit { id, examName, items: { name, qty, unit }[] }` — **éditeur de kits** dans LabPage : pour chaque examen (NFS, Goutte épaisse, Glycémie…), la liste de réactifs/matériel consommés
+3. **Décrément par examen** : à la signature des résultats (`handleComplete`), pour chaque test du bon → kit correspondant → décrémenter les réactifs du labStock + `recordStockMovement('sortie', service laboratoire)` (corrélation examen ↔ consommation)
+4. **Inventaire journalier** : bouton « Inventaire du jour » → formulaire compté par réactif (attendu = stock théorique) → écart → **ajustement automatique** du stock + `recordStockMovement('ajustement', note écart)` ; historique des inventaires (`hospi_<slug>_labInventory` — `InventoryEntry { id, date, items: {name, expected, counted, gap}[], by, note }`)
+5. **Pertes/casses/expirations** : formulaire « Déclarer une perte » (réactif, quantité, raison casse/perte/péremption) → décrément + `recordStockMovement('perte'|'casse'|'peremption')` — traçabilité entière
+6. **Comptabilité laboratoire** (carte dans LabPage) : **Dépenses** = Σ PO réactifs `completed` + devis maintenance `approved` ; Budget laboratoire consommé ; PAS d'encaissement (le labo n'encaisse pas)
+
+## PHASE F — Imagerie : comptabilité dépenses
+
+Carte « Comptabilité Imagerie » dans ImageriePage : Dépenses = Σ PO consommables/films `completed` + devis maintenance `approved` (achat d'appareils saisi comme PO/divers) ; Budget imagerie consommé.
+
+## PHASE G — Comptabilité générale (FinancePage v2)
+
+1. **Écritures automatiques dans le grand livre** : `addPayment` → LedgerEntry recette caisse ; PO `approved` → dépense achat (source service) ; PO `completed` → dépense confirmée (déjà écrite à l'approbation — pas de double) ; quote `approved` → dépense maintenance ; paye RH → dépense salaire ; saisie manuelle → charges libres
+2. **FinancePage v2** :
+   - **Sélecteur de période** (mois/année ou « depuis l'origine ») filtrant ledger + payments
+   - **KPI** : Recettes (caisse), Dépenses par catégorie (achats, maintenance, salaires, loyer/énergie/divers), Bilan
+   - **Grand livre** : table complète des LedgerEntries (date, catégorie, source, libellé, montant) avec filtre catégorie
+   - **Recettes par service** : agrégat des `Payment.items` par type (consultation par service, lab, imagerie, pharmacie)
+   - **Budgets vs consommation** par service (existant) + **masse salariale du mois**
+   - **Saisie libre de charges** : formulaire (catégorie loyer/énergie/eau/télécom/divers, montant, note) → LedgerEntry
+3. Corrélation : les consommations budgets intègrent les mêmes sources que le ledger (PO/devis `completed`/`approved`)
+
+## PHASE H — Module RH (relié à la comptabilité)
+
+1. **`hospi_<slug>_employees`** — `Employee { id, name, role: UserRole | 'autre', contractType: 'CDI'|'CDD'|'Vacataire'|'Stage', salary: number, payDay?: number (jour du mois), hiredAt, active: boolean, paidMonths?: string[] }`
+2. **Carte « Ressources Humaines » dans FinancePage** (directeur_financier/comptable/super_admin) :
+   - **Effectif** : compteurs par rôle (employees actifs + users) 
+   - **Liste des employés** : nom, rôle, contrat, salaire mensuel, échéance — ajout/modification/désactivation
+   - **« Générer la paye du mois »** (sélecteur mois) → pour chaque employé actif : LedgerEntry `salaire` (source rh) + `paidMonths` marqué (anti-double paye) — **masse salariale du mois** affichée
+3. **Liaison comptabilité** : les LedgerEntry salaire apparaissent dans le grand livre + la masse salariale du mois
+
+## PHASE I — Vérification
+
+1. `npx tsc --noEmit` par phase ; `npm test` (173 + ~10 tests : slugify déja fait, parseOrderMeds PO réception, ledger agrégation, kits décrément, inventory gap, payroll anti-double)
+2. **Nouveau runner `e2e-audit-admin.mjs`** (~24 checks) : tarif édité en Settings → caisse facture le nouveau tarif ; RDV prescrit à la clôture → visible agenda réception + planning ; ambulatoire → paquet PDF téléchargeable ; salles → objectif de soin créé par le médecin → infirmier marque fait → traçabilité ; pharmacie : fournisseur + PO → Finance approve → réception → stock incrémenté + LedgerEntry achat ; péremption retrait ; labo : kit NFS édité → signature décrémente réactifs + mouvement ; inventaire avec écart → ajustement ; perte déclarée ; RH : employé + paye → LedgerEntry salaire ; comptabilité : KPI période + grand livre + charge libre loyer
+3. **Non-régression** : les 17 runners existants (attendre : SC-217 stock 13 avec réactifs seed, éventuelles entrées nav)
+4. Vérification visuelle CDP sur la production ; `npx vercel --prod` + push GitHub
+
+## Ordre d'implémentation et dépendances
+A (socle) → B (ambulatoire/RDV, indépendant) → C (objectifs, indépendant) → D (pharmacie, dépend A) → E (labo, dépend A) → F (imagerie, trivial) → G (comptabilité, dépend D/E/H partiels) → H (RH avant G pour la paye) → I. Réordonné en séquence : A → B → C → D → H (RH) → E → F → G → I.
 
 ## Fichiers clés
-- **Modifiés** : `src/context/AppContext.tsx`, `src/pages/GynecoPage.tsx`, `src/pages/BlocPage.tsx`, `src/App.tsx`, `src/layouts/DashboardLayout.tsx`
-- **Nouveaux** : `src/pages/PartogrammePage.tsx`, `src/lib/partogramme.ts`, `src/lib/partogramme.test.ts`, `e2e-audit-go2.mjs`
-- **Réutilisés tel quel** : `useLocalStorage`, `generateId`, `pushAudit`, pattern d'impression `printBracelet`, SVG partogramme existant de GynecoPage, logique `createBabyRecord`, `OBSTETRIC_PACKAGES`, pattern runner `e2e-audit300-lib.mjs`
+**Modifiés** : `AppContext.tsx` (pricing, suppliers, movements, ledger, labStock/labKits/labInventory/employees, CareObjective, Appointment.doctorName, storePatientPdf inchangé), `SettingsPage.tsx` (tarifs), `DoctorPage.tsx` (RDV + objectifs + paquet), `GynecoPage.tsx`/`PediatriePage.tsx` (RDV + objectifs), `ReceptionPage.tsx` (planning/medecin), `NursePage.tsx` (objectifs), `SallesPage.tsx` (objectifs au panneau), `PharmacyPage.tsx` (fournisseurs/réception/péremption/compta), `LabPage.tsx` (kits/stock/inventaire/pertes/compta), `ImageriePage.tsx` (compta), `FinancePage.tsx` (v2 comptabilité + RH), `useConsultationWorkflow.ts`/`CashierPage.tsx` (getPricing), `MedicalDictation.tsx` (RDV dicté — optionnel), `lib/his.ts` (conflit par médecin)
+**Nouveaux** : `src/lib/comptabilite.ts` (+ tests), `src/pages/RHSection` (composant dans FinancePage), `e2e-audit-admin.mjs`
+**Réutilisés** : `pushPatientRecord`, `resolveStockItems` (FEFO générique), `parseOrderMeds`, `buildRdvPdf` (pattern buildBonExamenPdf), `serviceBudgets`, `budgetConsumptions` (FinancePage:29-36), `hasAppointmentConflict/isAppointmentLate` (lib/his.ts), scoping tenant `TENANT_SCOPED_SUFFIXES`

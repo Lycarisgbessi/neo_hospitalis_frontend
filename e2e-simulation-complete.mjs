@@ -66,15 +66,16 @@ const clickAlert = async (label) => {
   while (dialogs.length === 0 && Date.now() - s < 5000) await sleep(200);
   while (dialogs.length) { dialogs.shift(); try { await S("Page.handleJavaScriptDialog", { accept: true }); } catch {} }
 };
-const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) a.click(); else location.href = ${JSON.stringify(href)}; return 1; })()`);
+const nav = (href) => evalP(`(() => { const a = [...document.querySelectorAll('a')].find(x => x.getAttribute('href') === ${JSON.stringify(href)}); if (a) { a.click(); return 1; } const seg = location.pathname.split('/'); const base = (location.pathname.startsWith('/c/') && seg[2]) ? '/c/' + seg[2] : ''; history.pushState({}, '', base + ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent('popstate')); return 1; })()`);
 const waitText = async (label, ms = 10000) => { const s = Date.now(); while (Date.now() - s < ms) { if (await evalP(`document.body.innerText.includes(${JSON.stringify(label)})`).catch(() => false)) return true; await sleep(300); } return false; };
 const selCard = (nom) => evalP(`(() => { const c = [...document.querySelectorAll('div')].find(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)})); if (c) { c.click(); return 1; } return 0; })()`);
 const cardVisible = (nom) => evalP(`[...document.querySelectorAll('div')].some(d => String(d.className).includes('cursor-pointer') && d.textContent.includes(${JSON.stringify(nom)}))`);
-const getPat = (name) => evalP(`JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.name === ${JSON.stringify(name)})`);
-const getOrders = (pid) => evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.patientId === ${JSON.stringify(pid)})`);
-const getRecords = (pid) => evalP(`(JSON.parse(localStorage.getItem('hospi_patients')).find(p => p.id === ${JSON.stringify(pid)}) || {}).medicalRecords || []`);
-const getUsers = () => evalP(`JSON.parse(localStorage.getItem('hospi_users') || '[]')`);
-const getPayments = () => evalP(`JSON.parse(localStorage.getItem('hospi_payments') || '[]')`);
+const K = (suffix) => `(location.pathname.startsWith('/c/') ? 'hospi_' + location.pathname.split('/')[2] + '_' : 'hospi_') + '${suffix}'`;
+const getPat = (name) => evalP(`JSON.parse(localStorage.getItem(${K('patients')})).find(p => p.name === ${JSON.stringify(name)})`);
+const getOrders = (pid) => evalP(`JSON.parse(localStorage.getItem(${K('orders')})).filter(o => o.patientId === ${JSON.stringify(pid)})`);
+const getRecords = (pid) => evalP(`(JSON.parse(localStorage.getItem(${K('patients')})).find(p => p.id === ${JSON.stringify(pid)}) || {}).medicalRecords || []`);
+const getUsers = () => evalP(`JSON.parse(localStorage.getItem(${K('users')}) || '[]')`);
+const getPayments = () => evalP(`JSON.parse(localStorage.getItem(${K('payments')}) || '[]')`);
 
 // ── Helpers de parcours ──
 const logout = async () => { await clickBtn("Déconnexion"); await waitText("Connexion", 10000); await sleep(800); };
@@ -103,7 +104,7 @@ async function createAccount(roleLabel, name, pwd = "demo1234", service = null) 
 // ── Helpers de parcours ──
 async function admettre(nom, age, service = null, mode = 'consultation') {
   // Naviguer vers réception — le composant se remonte à chaque navigation
-  await evalP(`location.href = '/reception'`); await sleep(1200);
+  await nav('/reception'); await sleep(1200);
   await waitText("Admission Patient", 10000); await sleep(600);
   // Si l'écran de succès est affiché, cliquer "Nouveau patient"
   const hasSuccess = await evalP(`document.body.innerText.includes('enregistré avec succès')`).catch(() => false);
@@ -152,20 +153,25 @@ console.log("\n🏥 ═══ 09:00 — CONFIGURATION (Super Admin) ═══");
 const w0 = await waitText("Configurer mon", 10000);
 await clickBtn("Configurer mon"); await sleep(1200);
 // Étape 1 : activer le mode POLYCLINIQUE (services cloisonnés) — carte sur la même étape que le profil
-await evalP(`(() => { const cards = [...document.querySelectorAll('div')].filter(d => d.textContent.includes('Services cloisonnés') && d.textContent.includes('Polyclinique')); const c = cards[cards.length - 1]; const btn = c ? c.querySelector('button') : null; if (btn) { btn.click(); } if (c) { c.click(); } return 0; })()`);
+await evalP(`(() => { const cards = [...document.querySelectorAll('div')].filter(d => d.textContent.includes('Toutes les spécialités sans limite') && d.textContent.includes('Polyclinique')); const c = cards[cards.length - 1]; const btn = c ? c.querySelector('button') : null; if (btn) { btn.click(); } if (c) { c.click(); } return 0; })()`);
 await sleep(400);
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Clinique'))`, "Clinique Espoir Conakry");
 await clickBtn("Continuer"); await sleep(1200);
+// Étape 2 : plateau vierge par défaut — activer un preset avant de continuer
+await clickBtn("Tout activer"); await sleep(400);
 await clickBtn("Continuer"); await sleep(1200);
 await setVal(`[...document.querySelectorAll('input')].find(i => i.placeholder && i.placeholder.includes('Dr Awa'))`, "Dr Awa Camara");
 await setVal(`document.querySelector('input[type=password]')`, "admin2024");
 await clickBtn("Continuer"); await sleep(1200);
-await clickBtn("Lancer Hospitalis"); await sleep(3500); // navigation différée 2,6 s côté wizard
+await clickBtn("Lancer Hospitalis"); await sleep(2000);
+// Multi-établissements : écran « lien dédié » → Entrer = rechargement vers /c/<slug>
+const linkOk = await waitText("Entrer dans", 8000);
+await clickBtn("Entrer dans"); await sleep(2500);
 
-step("01-setup-super-admin", await evalP(`location.pathname === '/'`), "wizard + auto-connexion");
+step("01-setup-super-admin", linkOk && await evalP(`location.pathname.startsWith('/c/')`), "wizard + auto-connexion");
 
 // Vérifier profil établissement
-const profile = await evalP(`JSON.parse(localStorage.getItem('hospi_hospitalProfile') || '{}')`);
+const profile = await evalP(`JSON.parse(localStorage.getItem(${K('hospitalProfile')}) || '{}')`);
 step("02-profil-etablissement", profile.name === "Clinique Espoir Conakry", profile.name);
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -279,16 +285,18 @@ if (dicteeOk) {
 // Clôturer avec transfert vers cardiologie (la consultation n'est enregistrée qu'à la clôture)
 await clickBtn("Diagnostics & Actes"); await sleep(600);
 await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Paludisme confirmé — transfert cardiologie pour bilan cardiaque");
-await evalP(`(() => { const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'cardiologie')); if (sel) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, 'cardiologie'); sel.dispatchEvent(new Event('change', { bubbles: true })); } return 1; })()`);
+// Refonte flux : clôture → dialog des issues → « Transférer vers » (service cible au select du dialog)
+await clickBtn("Clôturer le dossier"); await sleep(700);
+await evalP(`(() => { const sel = document.querySelector('select[aria-label="Service cible du transfert"]'); if (sel) { Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(sel, 'cardiologie'); sel.dispatchEvent(new Event('change', { bubbles: true })); } return 1; })()`);
 await sleep(300);
-await clickBtn("Transférer & Clôturer"); await sleep(1100);
+await clickBtn("Transférer vers"); await sleep(1100);
 p = await getPat("Mamadou Diallo");
 step("16-transfert-cardiologie", p?.status === "waiting_payment" && p?.targetService === "cardiologie" && p?.consultationFeePaid === false, "retour caisse pour refacturation");
 
 // La consultation clôturée porte le motif dicté et le diagnostic ("palu…")
 if (dicteeOk) {
   const mamadouId = (await getPat("Mamadou Diallo"))?.id;
-  const cons = await evalP(`JSON.parse(localStorage.getItem('hospi_consultations') || '[]')`);
+  const cons = await evalP(`JSON.parse(localStorage.getItem(${K('consultations')}) || '[]')`);
   const mamadouCons = cons.find(c => c.patientId === mamadouId);
   const hasMotif = (mamadouCons?.chiefComplaint || "").length > 5;
   const hasDiag = (mamadouCons?.finalDiagnosis || "").toLowerCase().includes("palu");
@@ -322,9 +330,8 @@ await nav("/gyneco"); await waitText("File Gynécologie");
 await selCard("Fatoumata Sow"); await sleep(800);
 await clickBtn("Diagnostics & Actes"); await sleep(500);
 await setVal(`[...document.querySelectorAll('textarea')].find(t => t.placeholder && t.placeholder.includes('Conclusion après analyse'))`, "Placenta praevia hémorragique — hospitalisation immédiate en maternité");
-await evalP(`(() => { const cb = [...document.querySelectorAll('input[type=checkbox]')].find(c => c.closest('label') && c.closest('label').textContent.includes('Hospitaliser')); if (cb) cb.click(); return 1; })()`);
-await sleep(400);
-await clickBtn("Hospitaliser & Clôturer"); await sleep(1100);
+// Refonte flux : hospitaliser = bouton dédié (la case à cocher a disparu)
+await clickBtn("Hospitaliser & poursuivre"); await sleep(1400);
 p = await getPat("Fatoumata Sow");
 step("19-hospitalisation-gyneco", p?.status === "hospitalized" && Boolean(p?.hospitalizedAt), "admission maternité");
 
@@ -336,7 +343,7 @@ await createAccount("Technicien Laboratoire", "Séo Camara");
 
 // Le laborantin voit les bons payés
 await nav("/labo"); await waitText("Laboratoire");
-const labOrders = await evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.type === 'lab' && o.status === 'paid')`);
+const labOrders = await evalP(`JSON.parse(localStorage.getItem(${K('orders')})).filter(o => o.type === 'lab' && o.status === 'paid')`);
 step("20-labo-bons-payes-visibles", labOrders.length >= 2, `${labOrders.length} bons payés en attente`);
 
 // Saisir les résultats du premier bon
@@ -364,14 +371,14 @@ await createAccount("Pharmacien", "Mariama Sylla");
 
 await nav("/pharmacie"); await waitText("Pharmacie Interne");
 // Le pharmacien voit les ordonnances payées mais pas encore délivrées
-const pharmPending = await evalP(`JSON.parse(localStorage.getItem('hospi_orders')).filter(o => o.type === 'pharmacy' && o.status === 'paid')`);
+const pharmPending = await evalP(`JSON.parse(localStorage.getItem(${K('orders')})).filter(o => o.type === 'pharmacy' && o.status === 'paid')`);
 step("22-pharmacie-ordonnances-payes", pharmPending.length >= 1, `${pharmPending.length} ordonnance(s) à délivrer`);
 
 // Délivrer
 if (pharmPending.length > 0) {
   await clickBtn("Traiter l'ordonnance"); await sleep(700);
   await clickAlert("Confirmer la délivrance"); await sleep(900);
-  const dispensations = await evalP(`JSON.parse(localStorage.getItem('hospi_patients')).flatMap(p => (p.medicalRecords || []).filter(r => r.type === 'dispensation'))`);
+  const dispensations = await evalP(`JSON.parse(localStorage.getItem(${K('patients')})).flatMap(p => (p.medicalRecords || []).filter(r => r.type === 'dispensation'))`);
   step("23-pharmacie-dispensation-tracee", dispensations.length >= 1, "délivrance au dossier");
 }
 
@@ -395,7 +402,7 @@ const aissatouId = (await getPat("Aïssatou Barry"))?.id;
 const pendingOrders = await getOrders(aissatouId).then(os => os.filter(o => o.status === 'pending'));
 if (pendingOrders.length > 0) {
   const orderId = pendingOrders[pendingOrders.length - 1].id;
-  await evalP(`(() => { const ctx = JSON.parse(localStorage.getItem('hospi_orders')); const o = ctx.find(x => x.id === ${JSON.stringify(orderId)}); if (o) o.status = 'cancelled'; localStorage.setItem('hospi_orders', JSON.stringify(ctx)); return 1; })()`);
+  await evalP(`(() => { const ctx = JSON.parse(localStorage.getItem(${K('orders')})); const o = ctx.find(x => x.id === ${JSON.stringify(orderId)}); if (o) o.status = 'cancelled'; localStorage.setItem(${K('orders')}, JSON.stringify(ctx)); return 1; })()`);
   const cancelled = await getOrders(aissatouId).then(os => os.find(o => o.id === orderId));
   step("24-annulation-ordre", cancelled?.status === "cancelled", "ordre annulé");
 }
@@ -448,9 +455,9 @@ step("29-backup-disponible", backupSize > 5000, `${(backupSize / 1024).toFixed(0
 console.log("\n🔐 ═══ 14:00 — RBAC FINAL ═══");
 // Réceptionniste ne peut pas accéder /doctor
 await loginAs("Aïcha Bah");
-await evalP(`location.href = '/doctor'`); await sleep(1000);
-const blocked = await evalP(`location.pathname === '/'`);
-step("30-rbac-receptionniste-bloque", blocked, "redirigé vers /");
+await evalP(`(() => { const seg = location.pathname.split('/'); const base = (location.pathname.startsWith('/c/') && seg[2]) ? '/c/' + seg[2] : ''; history.pushState({}, '', base + '/doctor'); window.dispatchEvent(new PopStateEvent('popstate')); return 1; })()`); await sleep(1200);
+const blocked = await evalP(`!location.pathname.endsWith('/doctor')`);
+step("30-rbac-receptionniste-bloque", blocked, "accès /doctor refusé (redirection)");
 
 // Comptable peut accéder /caisse (supervision)
 await loginAs("Fatou Compta");

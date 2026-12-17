@@ -49,7 +49,7 @@ const DICTATION_SCHEMA: Record<string, string> = {
 };
 
 export default function DoctorPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, declareDeath, episodes, hospitalProfile, storePatientPdf, addAppointment, addCareObjectives } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, declareDeath, episodes, hospitalProfile, storePatientPdf, addAppointment, addCareObjectives, getPricing } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
@@ -435,7 +435,7 @@ export default function DoctorPage() {
     let generatedFee = fee;
     // If not filled, add a fake random fee
     if (!generatedFee || isNaN(generatedFee) || generatedFee <= 0) {
-      generatedFee = PRICING_CATALOG[orderType as keyof typeof PRICING_CATALOG] || 0;
+      generatedFee = getPricing(orderType);
     }
 
     const newOrder: Order = {

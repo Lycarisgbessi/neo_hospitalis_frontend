@@ -103,7 +103,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, addAppointment, addCareObjectives } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, addAppointment, addCareObjectives, getPricing } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -684,7 +684,7 @@ export default function GynecoPage() {
     // Si aucun tarif n'est saisi, on applique le tarif officiel du catalogue
     // (plus jamais de montant aléatoire inventé par le système).
     const generatedFee = (!fee || isNaN(fee) || fee <= 0)
-      ? (PRICING_CATALOG[orderType as keyof typeof PRICING_CATALOG] ?? 0)
+      ? getPricing(orderType)
       : fee;
 
     const newOrder: Order = {

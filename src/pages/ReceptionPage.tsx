@@ -55,7 +55,7 @@ function printBracelet(patient: Patient, hospitalProfile: { name: string }, alle
 }
 
 export default function ReceptionPage() {
-  const { patients, addPatient, addOrder, activeModules, architectureMode, currentUser, appointments, addAppointment, updateAppointment, beds, assignBed, releaseBed, hospitalProfile, consultations } = useApp();
+  const { patients, addPatient, addOrder, activeModules, architectureMode, currentUser, appointments, addAppointment, updateAppointment, beds, assignBed, releaseBed, hospitalProfile, consultations, getPricing } = useApp();
 
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
@@ -311,7 +311,7 @@ export default function ReceptionPage() {
         const order: Order = {
           id: generateId('ORD'), type: 'lab', ...base,
           details: `Analyses demandées :\n${directLab.map(t => `- ${t}`).join('\n')}`,
-          fee: PRICING_CATALOG.lab,
+          fee: getPricing('lab'),
         };
         addOrder(order);
       }
@@ -319,7 +319,7 @@ export default function ReceptionPage() {
         const order: Order = {
           id: generateId('ORD'), type: 'imagerie', ...base,
           details: `Type: ${exam}\nRégion: -\nIndication Clinique: Examen demandé en accès direct (${externalPrescriber || 'prescription externe'})`,
-          fee: PRICING_CATALOG.imagerie,
+          fee: getPricing('imagerie'),
         };
         addOrder(order);
       });
@@ -684,7 +684,7 @@ export default function ReceptionPage() {
                             </label>
                           ))}
                         </div>
-                        <p className="text-[10px] text-purple-500">Tarif caisse : {PRICING_CATALOG.lab.toLocaleString('fr-GN')} FG le bon (bilan)</p>
+                        <p className="text-[10px] text-purple-500">Tarif caisse : {getPricing('lab').toLocaleString('fr-GN')} FG le bon (bilan)</p>
                       </div>
                     )}
                     {activeModules.imagerie && (

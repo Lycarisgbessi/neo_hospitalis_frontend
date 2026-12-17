@@ -17,7 +17,7 @@ const CATALOG_PARAM = '__catalog__';
 const OTHER_PARAM = '__other__';
 
 export default function LabPage() {
-  const { patients, orders, updateOrder, completeOrder, pushPatientRecord, storePatientPdf, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser, hospitalProfile } = useApp();
+  const { patients, orders, updateOrder, completeOrder, pushPatientRecord, storePatientPdf, purchaseOrders, addPurchaseOrder, maintenanceQuotes, addMaintenanceQuote, currentUser, hospitalProfile, labStock, setLabStock, labKits, saveLabKit, removeLabKit, consumeLabKit, labInventory, addLabInventory, declareLabLoss, recordStockMovement, addLedgerEntry } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
   
@@ -31,6 +31,15 @@ export default function LabPage() {
 
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
   const [showPOModal, setShowPOModal] = useState(false);
+  // Couche administrative : kits réactifs, inventaire, pertes
+  const [showKitModal, setShowKitModal] = useState(false);
+  const [kitExamName, setKitExamName] = useState('');
+  const [kitItemsText, setKitItemsText] = useState('');
+  const [showInventory, setShowInventory] = useState(false);
+  const [inventoryCounts, setInventoryCounts] = useState<Record<string, number>>({});
+  const [lossItem, setLossItem] = useState('');
+  const [lossQty, setLossQty] = useState('');
+  const [lossKind, setLossKind] = useState<'perte' | 'casse' | 'peremption'>('casse');
   const [showQuoteModal, setShowQuoteModal] = useState(false);
   
   // Structured Lab Results State (type partagé avec le dossier patient — voir AppContext)
@@ -166,6 +175,10 @@ export default function LabPage() {
               critical: critical.length > 0,
             },
           });
+          // Couche administrative : DÉCRÉMENT DES KITS de réactifs (corrélation examen ↔ consommation)
+          for (const row of validRows) {
+            consumeLabKit(row.param);
+          }
           // Documentation officielle : le RÉSULTAT est généré en PDF et STOCKÉ au dossier
           try {
             const docPdf = buildResultatPdf({ record: { id: '', date: '', type: 'lab_result', summary: '', details: { results: validRows, notes: labGeneralNotes } }, patient, profile: hospitalProfile, realisePar: currentUser?.name });
@@ -463,6 +476,127 @@ export default function LabPage() {
         </DialogFooter>
       </Dialog>
       
+      {/* Couche administrative : kits réactifs, inventaire journalier, pertes, compta */}
+      <Card className="border-indigo-200 shadow-sm">
+        <CardHeader className="bg-indigo-50/50 border-b border-indigo-100">
+          <CardTitle className="text-lg">📋 Gestion des Réactifs & Comptabilité</CardTitle>
+        </CardHeader>
+        <CardContent className="p-4 space-y-4">
+          {(() => {
+            const depenses = purchaseOrders.filter(po => po.service === 'laboratoire' && po.status === 'completed').reduce((a, po) => a + po.amount, 0) + maintenanceQuotes.filter(q => q.service === 'laboratoire' && q.status === 'approved').reduce((a, q) => a + q.amount, 0);
+            return (
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200">
+                  <p className="text-[10px] font-bold text-red-700 uppercase">Dépenses (réactifs + maintenance)</p>
+                  <p className="text-sm font-bold text-red-900">{depenses.toLocaleString('fr-GN')} FG</p>
+                </div>
+                <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200">
+                  <p className="text-[10px] font-bold text-blue-700 uppercase">Inventaires réalisés</p>
+                  <p className="text-sm font-bold text-blue-900">{labInventory.length}</p>
+                </div>
+              </div>
+            );
+          })()}
+          <div>
+            <p className="text-xs font-bold text-slate-700 mb-2">Stock réactifs ({labStock.length} articles) :</p>
+            <div className="flex flex-wrap gap-1.5">
+              {labStock.map(st => (
+                <span key={st.id} className={`inline-flex items-center gap-1.5 text-xs rounded-full px-3 py-1 border ${st.quantity <= st.threshold ? 'bg-red-50 border-red-300 text-red-700' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                  {st.name} ({st.quantity} {st.unit})
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Button variant="outline" size="sm" onClick={() => { setShowInventory(!showInventory); setInventoryCounts({}); }} className="w-full text-indigo-700 border-indigo-200 hover:bg-indigo-50">
+              📦 Inventaire du jour
+            </Button>
+            {showInventory && (
+              <div className="space-y-1.5 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
+                {labStock.map(st => (
+                  <div key={st.id} className="flex items-center gap-2 text-xs">
+                    <span className="flex-1 truncate text-slate-600">{st.name}</span>
+                    <span className="text-slate-400">attendu: {st.quantity}</span>
+                    <Input type="number" value={inventoryCounts[st.id] ?? ''} onChange={e => setInventoryCounts(prev => ({ ...prev, [st.id]: parseInt(e.target.value) || 0 }))} placeholder="Compté" className="w-20 h-7 bg-white text-xs" aria-label={'Compté ' + st.name} />
+                  </div>
+                ))}
+                <Button size="sm" onClick={() => {
+                  const items = labStock.map(st => ({
+                    name: st.name,
+                    expected: st.quantity,
+                    counted: inventoryCounts[st.id] ?? st.quantity,
+                    gap: (inventoryCounts[st.id] ?? st.quantity) - st.quantity,
+                  }));
+                  addLabInventory({ items, note: 'Inventaire journalier' });
+                  setShowInventory(false);
+                  toast.success('Inventaire enregistré — écarts tracés.');
+                }} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white">Valider l'inventaire</Button>
+              </div>
+            )}
+          </div>
+          {/* Kits de réactifs par examen : éditeur (NFS → liste réactifs consommés) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-slate-700">Kits de réactifs par examen ({labKits.length}) — décrémentés à chaque signature :</p>
+              <button type="button" onClick={() => { setShowKitModal(!showKitModal); setKitExamName(''); setKitItemsText(''); }} className="text-[11px] font-bold text-indigo-700 hover:underline shrink-0">+ Nouveau kit</button>
+            </div>
+            {labKits.map(k => (
+              <div key={k.id} className="flex items-center justify-between gap-2 text-xs bg-slate-50 rounded-lg px-3 py-1.5">
+                <span className="truncate">
+                  <span className="font-bold text-slate-700">{k.examName}</span>
+                  <span className="text-slate-400"> — {k.items.map(i => `${i.name} ×${i.qty}`).join(', ')}</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onClick={() => { setKitExamName(k.examName); setKitItemsText(k.items.map(i => i.qty + ' ' + i.name + (i.unit ? ' ' + i.unit : '')).join('\n')); setShowKitModal(true); }} className="text-indigo-600 hover:underline font-bold">Éditer</button>
+                  <button type="button" onClick={() => removeLabKit(k.id)} className="text-red-400 hover:text-red-600 font-bold" aria-label={'Supprimer kit ' + k.examName}>×</button>
+                </span>
+              </div>
+            ))}
+            {showKitModal && (
+              <div className="space-y-1.5 p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
+                <Input value={kitExamName} onChange={e => setKitExamName(e.target.value)} placeholder="Nom de l'examen (ex : NFS)" className="h-8 bg-white text-xs" aria-label="Nom de l'examen du kit" />
+                <textarea
+                  value={kitItemsText}
+                  onChange={e => setKitItemsText(e.target.value)}
+                  placeholder={'Un réactif par ligne — format : Qté Nom Unité?' + '\n' + 'Ex : 2 Tubes EDTA tube'}
+                  className="w-full min-h-[72px] border border-slate-200 rounded-md p-2 text-xs bg-white"
+                  aria-label="Réactifs du kit (une ligne par réactif)"
+                />
+                <Button size="sm" disabled={!kitExamName.trim() || !kitItemsText.trim()} onClick={() => {
+                  // Format par ligne : « Qté Nom Unité? » (ex : 2 Tubes EDTA tube) — Qté/Unité optionnels
+                  const items = kitItemsText.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+                    const tok = l.split(/\s+/);
+                    if (tok.length >= 2 && /^\d+$/.test(tok[0])) {
+                      // « 2 Tubes EDTA tube » → qty=2, unit=dernier si non numérique, nom=le reste
+                      const qty = parseInt(tok[0], 10);
+                      const unit = tok.length >= 3 && !/^\d+$/.test(tok[tok.length - 1]) ? tok[tok.length - 1] : undefined;
+                      const name = tok.slice(1, unit ? -1 : undefined).join(' ');
+                      return { name, qty, unit };
+                    }
+                    return { name: l, qty: 1, unit: undefined };
+                  });
+                  const existing = labKits.find(k => k.examName.toLowerCase() === kitExamName.trim().toLowerCase());
+                  saveLabKit({ id: existing?.id || `KIT-${Date.now()}`, examName: kitExamName.trim(), items });
+                  setKitExamName(''); setKitItemsText(''); setShowKitModal(false);
+                  toast.success(`Kit « ${kitExamName.trim()} » enregistré — ${items.length} réactif(s).`);
+                }} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white">Enregistrer le kit</Button>
+              </div>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-bold text-slate-700">Déclarer une perte / casse / péremption :</p>
+            <div className="flex gap-1.5">
+              <Input value={lossItem} onChange={e => setLossItem(e.target.value)} placeholder="Nom du réactif..." className="flex-1 h-8 bg-white text-xs" />
+              <Input type="number" value={lossQty} onChange={e => setLossQty(e.target.value)} placeholder="Qté" className="w-16 h-8 bg-white text-xs" />
+              <select value={lossKind} onChange={e => setLossKind(e.target.value as typeof lossKind)} className="h-8 rounded-md border border-slate-300 bg-white px-1 text-xs">
+                <option value="casse">Casse</option><option value="perte">Perte</option><option value="peremption">Péremption</option>
+              </select>
+              <button type="button" disabled={!lossItem || !lossQty} onClick={() => { declareLabLoss({ name: lossItem }, parseInt(lossQty) || 0, lossKind); setLossItem(''); setLossQty(''); toast.success('Perte déclarée et tracée.'); }} className="px-3 h-8 rounded-md bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-40">OK</button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* PO Modal */}
       <Dialog open={showPOModal} onOpenChange={setShowPOModal}>
         <DialogHeader>

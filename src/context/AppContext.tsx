@@ -573,6 +573,8 @@ export interface StockItem {
   threshold: number;
   /** Audit HIS : date de péremption (AAAA-MM-JJ) — alertes expiré / expiring < 30 j, FEFO. */
   expiry?: string;
+  /** Prix d'achat fournisseur (coût) — pour la comptabilité pharmacie. */
+  costPrice?: number;
 }
 
 export type ServiceBudgets = Record<string, number>;

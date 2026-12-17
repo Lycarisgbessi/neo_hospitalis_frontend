@@ -83,7 +83,8 @@ export function applyDictatedOrders(
   addOrder: (order: Order) => void,
   patientId: string | null,
   prescribedBy: string,
-  orders: DictatedOrders
+  orders: DictatedOrders,
+  getPricing: (key: string) => number
 ): string[] {
   if (!patientId) return [];
   const labels: string[] = [];
@@ -107,7 +108,7 @@ export function applyDictatedOrders(
     addOrder({
       id: generateId('ORD'), type: 'lab', ...base,
       details: `Analyses demandées :\n${orders.labTests.map(t => `- ${t}`).join('\n')}`,
-      fee: PRICING_CATALOG.lab,
+      fee: getPricing('lab'),
     });
     labels.push(`Bon biologique (${orders.labTests.length} analyse${orders.labTests.length > 1 ? 's' : ''})`);
   }
@@ -115,7 +116,7 @@ export function applyDictatedOrders(
     addOrder({
       id: generateId('ORD'), type: 'imagerie', ...base,
       details: `Type: ${im.type}\nRégion: ${im.region ?? '-'}\nIndication Clinique: ${im.indication ?? '-'}`,
-      fee: PRICING_CATALOG.imagerie,
+      fee: getPricing('imagerie'),
     });
   });
   if (orders.imagingExams.length > 0) {
@@ -125,7 +126,7 @@ export function applyDictatedOrders(
     addOrder({
       id: generateId('ORD'), type: 'nursing', ...base,
       details: orders.nursingCare.join('\n'),
-      fee: PRICING_CATALOG.nursing,
+      fee: getPricing('nursing'),
     });
     labels.push(`Soins infirmiers (${orders.nursingCare.length})`);
   }
@@ -137,7 +138,7 @@ export function applyDictatedOrders(
  * consultation (fix 7 : useMemo sur les états dérivés chauds).
  */
 export function useConsultationWorkflow(selectedPatientId: string | null) {
-  const { patients, orders, currentUser, activeModules, addOrder, cancelOrder, renewOrder } = useApp();
+  const { patients, orders, currentUser, activeModules, addOrder, cancelOrder, renewOrder, getPricing } = useApp();
 
   /** File du médecin : payés d'abord, filtrés par service (polyclinique), actifs avant traités, urgences gynéco/pédiatrie gérées par la page. */
   const myPatients = useMemo(
@@ -189,7 +190,7 @@ export function useConsultationWorkflow(selectedPatientId: string | null) {
   /** Applique les actes dictés au contexte (retourne les libellés appliqués). */
   const createDictatedOrders = useCallback(
     (orders: DictatedOrders): string[] =>
-      applyDictatedOrders(addOrder, selectedPatientId, currentUser?.name ?? '', orders),
+      applyDictatedOrders(addOrder, selectedPatientId, currentUser?.name ?? '', orders, getPricing),
     [addOrder, selectedPatientId, currentUser?.name]
   );
 
