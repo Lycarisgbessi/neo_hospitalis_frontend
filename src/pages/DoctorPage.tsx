@@ -10,7 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs'
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { ResultsInboxCard } from '../components/ResultsInboxCard';
 import { PatientDocuments } from '../components/PatientDocuments';
-import { buildOrdonnancePdf, buildBonExamenPdf, buildBonTransfertPdf } from '../lib/documents';
+import { buildOrdonnancePdf, buildBonExamenPdf, buildBonTransfertPdf, buildRdvPdf } from '../lib/documents';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
@@ -49,7 +49,7 @@ const DICTATION_SCHEMA: Record<string, string> = {
 };
 
 export default function DoctorPage() {
-  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, declareDeath, episodes, hospitalProfile, storePatientPdf } = useApp();
+  const { patients, updatePatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, startConsultation, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, declareDeath, episodes, hospitalProfile, storePatientPdf, addAppointment, addCareObjectives } = useApp();
   const { registerPage, unregisterPage } = useAI();
 
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
@@ -143,6 +143,11 @@ export default function DoctorPage() {
   const [hospitalize, setHospitalize] = useState(false);
   // Refonte flux : dialog des issues de clôture (guéri / transfert / décès)
   const [showClotureDialog, setShowClotureDialog] = useState(false);
+  // Ambulatoire : RDV futur prescrit à la clôture + objectifs de soins à l'hospitalisation
+  const [rdvDate, setRdvDate] = useState('');
+  const [rdvTime, setRdvTime] = useState('08:00');
+  const [rdvReason, setRdvReason] = useState('');
+  const [carePlanText, setCarePlanText] = useState('');
 
   // Dictée médicical
   const [showDictation, setShowDictation] = useState(false);
@@ -314,6 +319,10 @@ export default function DoctorPage() {
     addConsultation(newConsultation);
     attachConsultationToEpisode(selectedPatientId, newConsultation.id);
     hospitalizePatient(selectedPatientId);
+    // Plan de suivi infirmier : une ligne = un objectif de soin
+    if (carePlanText.trim()) {
+      addCareObjectives(selectedPatientId, selectedPatient?.name || '', carePlanText.split(String.fromCharCode(10)).map(l => l.replace(/^[-•*\s]+/, '').trim()).filter(Boolean));
+    }
 
     updatePatient(selectedPatientId, {
       history: [...(selectedPatient?.history || []), newConsultation.id]
@@ -330,6 +339,20 @@ export default function DoctorPage() {
   // dischargePatient (lit libéré + résumé de séjour + épisode fermé).
   const processCloturer = (outcome: 'gueri' | 'transfert') => {
     if (!selectedPatientId || !currentUser) return;
+
+    // Ambulatoire : RDV futur prescrit par le médecin → agenda Réception + PDF carte RDV
+    if (outcome === 'gueri' && rdvDate && selectedPatient) {
+      addAppointment({
+        id: generateId('RDV'), patientId: selectedPatientId, patientName: selectedPatient.name,
+        doctorName: currentUser.name, service: selectedPatient.targetService || 'general',
+        date: rdvDate, time: rdvTime || '08:00', reason: rdvReason || `Contrôle post-consultation — ${finalDiagnosis || ''}`.slice(0, 120),
+        status: 'scheduled', createdBy: `${currentUser.name} (consultation)`,
+      });
+      try {
+        const rdvDoc = buildRdvPdf({ patient: selectedPatient, profile: hospitalProfile, date: rdvDate, time: rdvTime || '08:00', service: selectedPatient.targetService, reason: rdvReason, doctorName: currentUser.name });
+        storePatientPdf(selectedPatientId, { docType: 'rdv', ref: 'RDV', filename: rdvDoc.filename, dataUrl: rdvDoc.dataUrl, sizeBytes: rdvDoc.sizeBytes });
+      } catch (err) { console.error('[Documents] Carte RDV échouée :', err); }
+    }
 
     if (outcome === 'gueri' && !finalDiagnosis) {
       setFormError("Le diagnostic retenu est requis pour clôturer le dossier en guérison. Sinon, hospitalisez le patient pour poursuivre les soins.");
@@ -1016,6 +1039,16 @@ export default function DoctorPage() {
                       )}
 
                       <div className="pt-6 mt-6 border-t border-slate-100 space-y-4">
+                        {/* Plan de suivi infirmier : objectifs de soins à l'hospitalisation */}
+                        <div>
+                          <label className="text-sm font-semibold text-slate-700 block mb-1">Objectifs de soins / consignes infirmières <span className="text-xs font-normal text-slate-400">(optionnel — transmis à l'infirmier et visible dans les Salles)</span></label>
+                          <textarea
+                            value={carePlanText}
+                            onChange={e => setCarePlanText(e.target.value)}
+                            className="w-full min-h-[70px] border border-slate-200 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            placeholder={"Une consigne par ligne.\nEx : Relever les constantes toutes les 4 heures\nEx : Pansement quotidien de la plaie"}
+                          />
+                        </div>
                         {/* Refonte flux : hospitaliser ≠ clôturer. Hospitaliser = poursuivre
                             les soins (diagnostic facultatif) ; clôturer = aboutissement. */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1056,11 +1089,21 @@ export default function DoctorPage() {
         </DialogHeader>
         <div className="py-4 space-y-3">
           <p className="text-sm text-slate-600">La clôture est un <strong>aboutissement</strong> : le traitement a abouti (guérison), le patient est transféré vers un autre service, ou le patient est décédé.</p>
-          <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 transition-colors"
-            onClick={() => { setShowClotureDialog(false); processCloturer('gueri'); }}>
-            <p className="font-bold text-emerald-900">✅ Guérison — traitement abouti</p>
-            <p className="text-xs text-emerald-700 mt-1">Le diagnostic retenu est requis ({selectedPatient?.status === 'hospitalized' ? 'clôture aussi l\'hospitalisation en cours' : 'dossier marqué traité'}).</p>
-          </button>
+          <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50 overflow-hidden">
+            <button type="button" className="w-full text-left p-4 hover:bg-emerald-100 transition-colors"
+              onClick={() => { setShowClotureDialog(false); processCloturer('gueri'); }}>
+              <p className="font-bold text-emerald-900">✅ Guérison — traitement abouti</p>
+              <p className="text-xs text-emerald-700 mt-1">Le diagnostic retenu est requis ({selectedPatient?.status === 'hospitalized' ? 'clôture aussi l\'hospitalisation en cours' : 'dossier marqué traité'}). Les documents (ordonnance, bons, résultat) restent téléchargeables au dossier — le patient repart avec son papier.</p>
+            </button>
+            <div className="px-4 pb-3 pt-1 border-t border-emerald-200/60 space-y-2">
+              <p className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider">📅 Prochain rendez-vous (optionnel — transmis à la Réception)</p>
+              <div className="flex gap-2">
+                <input type="date" value={rdvDate} onChange={e => setRdvDate(e.target.value)} className="h-8 rounded-md border border-emerald-300 bg-white px-2 text-xs" aria-label="Date du rendez-vous" />
+                <input type="time" value={rdvTime} onChange={e => setRdvTime(e.target.value)} className="h-8 rounded-md border border-emerald-300 bg-white px-2 text-xs w-24" aria-label="Heure" />
+                <input value={rdvReason} onChange={e => setRdvReason(e.target.value)} placeholder="Motif du contrôle..." className="flex-1 h-8 rounded-md border border-emerald-300 bg-white px-2 text-xs" />
+              </div>
+            </div>
+          </div>
           <div>
             <button type="button" className="w-full text-left p-4 rounded-xl border-2 border-amber-200 bg-amber-50 hover:bg-amber-100 transition-colors"
               onClick={() => { setShowClotureDialog(false); processCloturer('transfert'); }}>

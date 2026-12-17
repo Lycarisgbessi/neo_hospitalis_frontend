@@ -87,6 +87,8 @@ export default function ReceptionPage() {
   const [apptTime, setApptTime] = useState('');
   const [apptService, setApptService] = useState('general');
   const [apptReason, setApptReason] = useState('');
+  // Planning par médecin : filtre doctorName
+  const [apptDoctorFilter, setApptDoctorFilter] = useState('');
   const [apptError, setApptError] = useState('');
 
   const handleCreateAppointment = () => {
@@ -124,6 +126,8 @@ export default function ReceptionPage() {
   const upcomingAppointments = [...appointments]
     .filter(a => a.status === 'scheduled')
     .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+  // Planning par médecin : filtre doctorName
+  const filteredAppointments = apptDoctorFilter ? upcomingAppointments.filter(a => a.doctorName === apptDoctorFilter) : upcomingAppointments;
   const pastAppointments = [...appointments]
     .filter(a => a.status !== 'scheduled')
     .sort((a, b) => `${b.date}T${b.time}`.localeCompare(`${a.date}T${a.time}`))
@@ -865,13 +869,13 @@ export default function ReceptionPage() {
               ) : (
                 <div className="space-y-2">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Rendez-vous à venir ({upcomingAppointments.length})</p>
-                  {upcomingAppointments.map(a => (
+                  {filteredAppointments.map(a => (
                     <div key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3 bg-white rounded-lg border border-slate-200 shadow-sm text-sm">
                       <span className="font-bold text-indigo-700 whitespace-nowrap">{new Date(`${a.date}T${a.time}`).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                       <span className="font-semibold text-slate-800">{a.patientName}</span>
                       <Badge variant="outline" className="capitalize">{a.service}</Badge>
                       {isAppointmentLate(a.date) && <Badge variant="warning">En retard</Badge>}
-                      {isAppointmentLate(a.date) && <Badge variant="warning">En retard</Badge>}
+                      {a.doctorName && <span className="text-[11px] text-indigo-600 font-semibold">Dr {a.doctorName}</span>}
                       <span className="text-slate-500 text-xs flex-1 min-w-[120px] truncate">{a.reason || '—'}</span>
                       <div className="flex gap-1.5 shrink-0">
                         <button type="button" title="Marquer effectué" className="p-1.5 rounded-md text-emerald-600 hover:bg-emerald-50 border border-emerald-200" onClick={() => updateAppointment(a.id, { status: 'done' })}><CalendarCheck className="w-4 h-4" /></button>

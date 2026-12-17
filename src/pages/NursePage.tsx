@@ -24,7 +24,7 @@ interface VitalsEntry {
 const EMPTY_VITALS: VitalsEntry = { temperature: '', tension: '', heartRate: '', respiratoryRate: '', o2Saturation: '', weight: '', glucose: '', note: '' };
 
 export default function NursePage() {
-  const { patients, orders, completeOrder, pushPatientRecord, currentUser } = useApp();
+  const { patients, orders, completeOrder, pushPatientRecord, currentUser, careObjectives, completeCareObjective } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -195,6 +195,33 @@ export default function NursePage() {
                   })}
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          {/* Plan de suivi infirmier : objectifs prescrits par le médecin */}
+          <Card className="border-0 shadow-md ring-1 ring-amber-200">
+            <CardHeader className="bg-amber-500 rounded-t-xl text-white">
+              <CardTitle className="text-xl flex items-center"><Activity className="w-5 h-5 mr-2" /> Objectifs de soins — plan de suivi</CardTitle>
+              <CardDescription className="text-amber-100">Consignes prescrites par le médecin pour les patients hospitalisés.</CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              {(() => {
+                const todos = careObjectives.filter(o => o.status === 'todo');
+                if (todos.length === 0) return <p className="p-4 text-center text-sm text-slate-400 italic">Aucun objectif de soin en attente.</p>;
+                return (
+                  <ul className="divide-y divide-slate-100">
+                    {todos.map(o => (
+                      <li key={o.id} className="p-3 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-800 truncate">{o.label}</p>
+                          <p className="text-[11px] text-slate-400">{o.patientName} · prescrit par {o.createdBy}</p>
+                        </div>
+                        <Button size="sm" onClick={() => completeCareObjective(o.id, 'Réalisé')} className="bg-amber-500 hover:bg-amber-600 shrink-0">Marquer fait</Button>
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
             </CardContent>
           </Card>
 

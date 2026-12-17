@@ -409,6 +409,37 @@ export function buildRecuPdf(input: { payment: PaymentLite; patient: PdtLite; pr
   return finalize(doc, 'recu', ref, input.patient.name);
 }
 
+/** CARTE DE RENDEZ-VOUS — imprimable et stockée au dossier. */
+export function buildRdvPdf(input: { patient: PdtLite; profile: ProfileLite; date: string; time: string; service: string; reason?: string; doctorName?: string }): GeneratedDoc {
+  const doc = newDoc();
+  const ref = docNumberFor('divers', 'RDV');
+  let y = drawHeader(doc, input.profile, 'Carte de Rendez-vous', `N° ${ref}`);
+  y = drawPatient(doc, input.patient, y);
+  y = drawFields(doc, [
+    ['Date du rendez-vous', new Date(input.date + 'T' + (input.time || '08:00')).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })],
+    ['Heure', input.time || '08:00'],
+    ['Service', serviceLabel(input.service)],
+    ['Prescrit par', input.doctorName ? 'Dr ' + input.doctorName : '—'],
+  ], M, y + 2, CONTENT_W, 2);
+  y += 10;
+  if (input.reason) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...INK);
+    doc.text('Motif :', M, y);
+    const lines = wrapLines(doc, input.reason, CONTENT_W - 4, 10);
+    doc.setFont('helvetica', 'normal');
+    lines.forEach(l => { y += 6; doc.text(l, M, y); });
+  }
+  y += 10;
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8.5);
+  doc.setTextColor(110, 118, 135);
+  doc.text("Veuillez vous présenter à la réception de l’établissement muni de cette carte.", M, y);
+  drawSignature(doc, Math.min(y + 14, 272), 'Réception');
+  return finalize(doc, 'divers', ref, input.patient.name);
+}
+
 /** REÇU DE DISPENSATION PHARMACIE — items délivrés au patient. */
 export function buildDispensationPdf(input: { orderId: string; items: { name: string; qty: number; unit?: string }[]; patient: PdtLite; profile: ProfileLite; pharmacist: string; observations?: string }): GeneratedDoc {
   const doc = newDoc();

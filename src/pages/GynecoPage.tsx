@@ -10,7 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs'
 import { PrescriptionBuilder } from '../components/PrescriptionBuilder';
 import { ResultsInboxCard } from '../components/ResultsInboxCard';
 import { PatientDocuments } from '../components/PatientDocuments';
-import { buildBonTransfertPdf } from '../lib/documents';
+import { buildBonTransfertPdf, buildRdvPdf } from '../lib/documents';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { MedicalDictation, DictatedOrders, formatMedication } from '../components/MedicalDictation';
 import { useConsultationWorkflow, extractOrientation } from '../hooks/useConsultationWorkflow';
@@ -103,7 +103,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, addAppointment, addCareObjectives } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -202,6 +202,11 @@ export default function GynecoPage() {
   const [consultType, setConsultType] = useState<ConsultType>('generale'); // generale, gyneco, cpn, suivi, pf, accouchement, postpartum
   // Refonte flux : dialog des issues de clôture (guérison / transfert / décès)
   const [showClotureDialog, setShowClotureDialog] = useState(false);
+  // Ambulatoire : RDV futur prescrit + objectifs de soins
+  const [rdvDate, setRdvDate] = useState('');
+  const [rdvTime, setRdvTime] = useState('08:00');
+  const [rdvReason, setRdvReason] = useState('');
+  const [carePlanText, setCarePlanText] = useState('');
 
   // Common Form State
   const [vitals, setVitals] = useState({ temperature: '', bloodPressure: '', heartRate: '', respiratoryRate: '', o2Saturation: '', weight: '', height: '', bmi: '' });
@@ -566,6 +571,10 @@ export default function GynecoPage() {
     updatePatient(selectedPatientId, {
       history: [...(selectedPatient?.history || []), newConsultation.id]
     });
+    // Plan de suivi infirmier : une ligne = un objectif de soin
+    if (carePlanText.trim()) {
+      addCareObjectives(selectedPatientId, selectedPatient?.name || '', carePlanText.split(String.fromCharCode(10)).map(l => l.replace(/^[-•\*\s]+/, '').trim()).filter(Boolean));
+    }
     resetForms();
     setIsNewConsultationEnabled(false);
     setActiveTab('history');
@@ -587,6 +596,19 @@ export default function GynecoPage() {
     const newConsultation = saveSpecialtyConsultation(finalDiagnosis || 'Transfert en cours de prise en charge');
     if (!newConsultation) return;
 
+    // Ambulatoire : RDV futur prescrit → agenda Réception + PDF carte RDV
+    if (outcome === 'gueri' && rdvDate && selectedPatient) {
+      addAppointment({
+        id: generateId('RDV'), patientId: selectedPatientId, patientName: selectedPatient.name,
+        doctorName: currentUser.name, service: selectedPatient.targetService || 'gynecologie',
+        date: rdvDate, time: rdvTime || '08:00', reason: rdvReason || `Contrôle — ${finalDiagnosis || ''}`.slice(0, 120),
+        status: 'scheduled', createdBy: `${currentUser.name} (consultation)`,
+      });
+      try {
+        const rdvDoc = buildRdvPdf({ patient: selectedPatient, profile: hospitalProfile, date: rdvDate, time: rdvTime || '08:00', service: selectedPatient.targetService, reason: rdvReason, doctorName: currentUser.name });
+        storePatientPdf(selectedPatientId, { docType: 'rdv', ref: 'RDV', filename: rdvDoc.filename, dataUrl: rdvDoc.dataUrl, sizeBytes: rdvDoc.sizeBytes });
+      } catch (err) { console.error('[Documents] Carte RDV échouée :', err); }
+    }
     const wasHospitalized = selectedPatient?.status === 'hospitalized';
     if (wasHospitalized) {
       // Sortie d'hospitalisation tracée (lit + résumé + épisode fermé)

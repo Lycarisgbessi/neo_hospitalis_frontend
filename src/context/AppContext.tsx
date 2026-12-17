@@ -251,6 +251,8 @@ export interface Appointment {
   id: string;
   patientId: string;
   patientName: string;
+  /** Planning par médecin : nom du praticien attendu. */
+  doctorName?: string;
   service: string;
   date: string; // YYYY-MM-DD
   time: string; // HH:mm
@@ -691,6 +693,31 @@ interface AppState {
   attachConsultationToEpisode: (patientId: string, consultId: string) => void;
   /** Refonte flux : épisodes de soins (chronologie du dossier). */
   episodes: CareEpisode[];
+  /** Couche administrative : tarifs éditables, fournisseurs, mouvements, ledger, labo, RH, objectifs. */
+  pricing: PricingCatalog;
+  getPricing: (key: string) => number;
+  setPricing: (key: string, value: number) => void;
+  suppliers: Supplier[];
+  addSupplier: (sup: Omit<Supplier, 'id'>) => void;
+  removeSupplier: (id: string) => void;
+  stockMovements: StockMovement[];
+  recordStockMovement: (m: Omit<StockMovement, 'id' | 'date' | 'by'> & { by?: string }) => void;
+  ledger: LedgerEntry[];
+  addLedgerEntry: (e: Omit<LedgerEntry, 'id' | 'date' | 'by'> & { by?: string }) => void;
+  labStock: LabStockItem[];
+  setLabStock: React.Dispatch<React.SetStateAction<LabStockItem[]>>;
+  labKits: LabKit[];
+  saveLabKit: (kit: LabKit) => void;
+  removeLabKit: (id: string) => void;
+  consumeLabKit: (examName: string) => void;
+  labInventory: InventoryEntry[];
+  addLabInventory: (entry: Omit<InventoryEntry, 'id' | 'date' | 'by'> & { by?: string }) => void;
+  declareLabLoss: (item: { name: string }, qty: number, kind: 'perte' | 'casse' | 'peremption', note?: string) => void;
+  employees: Employee[];
+  setEmployees: React.Dispatch<React.SetStateAction<Employee[]>>;
+  careObjectives: CareObjective[];
+  addCareObjectives: (patientId: string, patientName: string, labels: string[]) => void;
+  completeCareObjective: (id: string, note?: string) => void;
   /** Multi-établissements : registre global des établissements (clé non scopée). */
   tenants: Tenant[];
   /** Multi-établissements : établissement courant (selon le lien /c/<slug>), null hors tenant. */
@@ -807,6 +834,22 @@ export interface AuditEntry {
   detail: string;
 }
 
+// Stock laboratoire par défaut (réactifs/consommables) — décrément par kits
+const defaultLabStock: LabStockItem[] = [
+  { id: 'LAB-EDTA', name: 'Tubes EDTA', quantity: 150, unit: 'tubes', threshold: 40, expiry: '2027-06-30', costPrice: 350 },
+  { id: 'LAB-KITNFS', name: 'Kit réactif NFS', quantity: 40, unit: 'kits', threshold: 10, expiry: '2027-03-31', costPrice: 4500 },
+  { id: 'LAB-GLU', name: 'Bandelettes glycémie', quantity: 100, unit: 'bandes', threshold: 30, expiry: '2026-12-31', costPrice: 200 },
+  { id: 'LAB-GE', name: 'Lames goutte épaisse', quantity: 80, unit: 'lames', threshold: 25, expiry: '2028-01-31', costPrice: 150 },
+  { id: 'LAB-VACU', name: 'Tubes secs (biochimie)', quantity: 120, unit: 'tubes', threshold: 40, expiry: '2027-09-30', costPrice: 300 },
+];
+
+// Kits par examen : examen → liste de réactifs/matériel consommés (décrément auto à la signature)
+const defaultLabKits: LabKit[] = [
+  { id: 'KIT-NFS', examName: 'NFS', items: [{ name: 'Kit réactif NFS', qty: 1, unit: 'kit' }, { name: 'Tubes EDTA', qty: 1, unit: 'tube' }] },
+  { id: 'KIT-GE', examName: 'Goutte épaisse', items: [{ name: 'Lames goutte épaisse', qty: 1, unit: 'lame' }] },
+  { id: 'KIT-GLY', examName: 'Glycémie à jeun', items: [{ name: 'Bandelettes glycémie', qty: 1, unit: 'bande' }, { name: 'Tubes secs (biochimie)', qty: 1, unit: 'tube' }] },
+];
+
 const AUDIT_ACTIONS_KEYED = 'hospi_audit';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -824,7 +867,8 @@ const TENANT_SCOPED_SUFFIXES = new Set([
   'patients', 'consultations', 'orders', 'purchaseOrders', 'maintenanceQuotes',
   'payments', 'appointments', 'beds', 'audit', 'labors', 'protocols',
   'pregnancies', 'pfEpisodes', 'episodes', 'serviceBudgets', 'pharmacyStock',
-  'hospitalProfile',
+  'hospitalProfile', 'pricing', 'suppliers', 'stockMovements', 'ledger',
+  'labStock', 'labKits', 'labInventory', 'employees', 'careObjectives',
 ]);
 
 /** Slug du tenant courant, résolu depuis l'URL (/c/<slug>) — '' hors tenant. */
@@ -905,7 +949,102 @@ function migrateLegacyToTenants(): void {
 }
 migrateLegacyToTenants();
 
-/** Établissement enregistré (entrée du registre global hospi_tenants). */
+// ═════════════════════════════════════════════════════════════════════════════
+// COUCHE ADMINISTRATIVE — tarifs, fournisseurs, mouvements de stock, grand
+// livre, kits laboratoire, inventaires, RH (employés/paye), objectifs de soins.
+// ═════════════════════════════════════════════════════════════════════════════
+
+/** Tarifs de l'établissement (éditables — sinon fallback PRICING_CATALOG). */
+export type PricingCatalog = Record<string, number>;
+
+/** Fournisseur d'un service (pharmacie, laboratoire, imagerie…). */
+export interface Supplier {
+  id: string;
+  name: string;
+  phone?: string;
+  category: 'pharmacie' | 'laboratoire' | 'imagerie' | 'general';
+}
+
+/** Mouvement de stock traçable (entrée, sortie, perte, casse, péremption, ajustement). */
+export interface StockMovement {
+  id: string;
+  date: string;
+  service: 'pharmacie' | 'laboratoire' | 'imagerie';
+  itemId: string;
+  itemName: string;
+  kind: 'entree' | 'sortie' | 'perte' | 'casse' | 'peremption' | 'ajustement';
+  qty: number;
+  note?: string;
+  by: string;
+}
+
+/** Écriture du grand livre de la comptabilité générale. */
+export interface LedgerEntry {
+  id: string;
+  date: string;
+  category: 'recette' | 'achat' | 'maintenance' | 'salaire' | 'loyer' | 'energie' | 'eau' | 'telecom' | 'divers';
+  source: 'caisse' | 'pharmacie' | 'laboratoire' | 'imagerie' | 'rh' | 'direction';
+  label: string;
+  /** Montant positif : recette si category=recette, décaissement sinon. */
+  amount: number;
+  ref?: string;
+  by: string;
+}
+
+/** Réactif/consommable du stock du laboratoire. */
+export interface LabStockItem {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  threshold: number;
+  expiry?: string;
+  costPrice?: number;
+}
+
+/** Kit laboratoire : examen → liste de réactifs/matériel consommés. */
+export interface LabKit {
+  id: string;
+  examName: string;
+  items: { name: string; qty: number; unit?: string }[];
+}
+
+/** Inventaire journalier (corrélation inventaire ↔ documentation). */
+export interface InventoryEntry {
+  id: string;
+  date: string;
+  items: { name: string; expected: number; counted: number; gap: number }[];
+  by: string;
+  note?: string;
+}
+
+/** Employé — module RH (paye reliée à la comptabilité). */
+export interface Employee {
+  id: string;
+  name: string;
+  role: string;
+  contractType: 'CDI' | 'CDD' | 'Vacataire' | 'Stage';
+  salary: number;
+  hiredAt: string;
+  active: boolean;
+  paidMonths: string[];  // clés 'YYYY-MM' déjà payées (anti-double paye)
+}
+
+/** Objectif de soin / consigne infirmière (plan de suivi par patient hospitalisé). */
+export interface CareObjective {
+  id: string;
+  patientId: string;
+  patientName: string;
+  label: string;
+  status: 'todo' | 'done';
+  createdAt: string;
+  createdBy: string;
+  doneAt?: string;
+  doneBy?: string;
+  note?: string;
+}
+
+/** Établissement enregistré (entrée du registre global hospi_tenants). *//** Établissement enregistré (entrée du registre global hospi_tenants). */
 export interface Tenant {
   id: string;
   slug: string;
@@ -1012,6 +1151,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [tenants]);
   const setTenants = (value: Tenant[] | ((prev: Tenant[]) => Tenant[])) => setTenantsState(prev => (value instanceof Function ? value(prev) : value));
   const tenant = tenants.find(t => t.slug === TENANT_SLUG) ?? null;
+
+  // ── Couche administrative (scopée par établissement) ──
+  const [pricing, setPricingState] = useLocalStorage<PricingCatalog>('hospi_pricing', { ...PRICING_CATALOG });
+  const [suppliers, setSuppliers] = useLocalStorage<Supplier[]>('hospi_suppliers', []);
+  const [stockMovements, setStockMovements] = useLocalStorage<StockMovement[]>('hospi_stockMovements', []);
+  const [ledger, setLedger] = useLocalStorage<LedgerEntry[]>('hospi_ledger', []);
+  const [labStock, setLabStock] = useLocalStorage<LabStockItem[]>('hospi_labStock', defaultLabStock);
+  const [labKits, setLabKits] = useLocalStorage<LabKit[]>('hospi_labKits', defaultLabKits);
+  const [labInventory, setLabInventory] = useLocalStorage<InventoryEntry[]>('hospi_labInventory', []);
+  const [employees, setEmployees] = useLocalStorage<Employee[]>('hospi_employees', []);
+  const [careObjectives, setCareObjectives] = useLocalStorage<CareObjective[]>('hospi_careObjectives', []);
+
+  /** Prix courant d'une action : tarif édité sinon défaut catalogue. */
+  const getPricing = (key: string): number => pricing[key] ?? PRICING_CATALOG[key] ?? 0;
+  const setPricing = (key: string, value: number) => setPricingState(prev => ({ ...prev, [key]: Math.max(0, value) }));
 
   const [isSetup, setSetup] = useLocalStorage<boolean>('hospi_isSetup', false);
   const [architectureMode, setArchitectureMode] = useLocalStorage<ArchitectureMode>('hospi_architectureMode', 'clinic');
@@ -1145,6 +1299,83 @@ export function AppProvider({ children }: { children: ReactNode }) {
     set('pharmacyStock', defaultPharmacyStock);
     if (!existingSlug) setTenants(prev => [...prev, entry]);
     return slug;
+  };
+
+  // ── Actions couche administrative ──
+
+  /** Mouvement de stock traçable (toute opération sur un stock de service). */
+  const recordStockMovement = (m: Omit<StockMovement, 'id' | 'date' | 'by'> & { by?: string }) => {
+    const full: StockMovement = { ...m, id: generateId('MVT'), date: new Date().toISOString(), by: m.by || currentUser?.name || 'Système' } as StockMovement;
+    setStockMovements(prev => [full, ...prev].slice(0, 800));
+  };
+
+  /** Écriture au grand livre de la comptabilité générale. */
+  const addLedgerEntry = (e: Omit<LedgerEntry, 'id' | 'date' | 'by'> & { by?: string }) => {
+    const full: LedgerEntry = { ...e, id: generateId('LED'), date: new Date().toISOString(), by: e.by || currentUser?.name || 'Système' } as LedgerEntry;
+    setLedger(prev => [full, ...prev].slice(0, 1200));
+  };
+
+  const addSupplier = (sup: Omit<Supplier, 'id'>) => {
+    setSuppliers(prev => [...prev, { ...sup, id: generateId('SUP') }]);
+  };
+  const removeSupplier = (id: string) => setSuppliers(prev => prev.filter(x => x.id !== id));
+
+  /** Kits labo : ajout/édition par examName. */
+  const saveLabKit = (kit: LabKit) => setLabKits(prev => [...prev.filter(k => k.id !== kit.id), kit]);
+  const removeLabKit = (id: string) => setLabKits(prev => prev.filter(k => k.id !== id));
+
+  /** Décrément d'un kit après un examen : réactifs consommés + mouvements. */
+  const consumeLabKit = (examName: string) => {
+    const kit = labKits.find(k => k.examName.toLowerCase() === examName.trim().toLowerCase());
+    if (!kit) return;
+    for (const item of kit.items) {
+      const stockItem = labStock.find(st => st.name.toLowerCase() === item.name.toLowerCase());
+      if (!stockItem) continue;
+      const newQty = Math.max(0, stockItem.quantity - item.qty);
+      setLabStock(prev => prev.map(st => st.id === stockItem.id ? { ...st, quantity: newQty } : st));
+      recordStockMovement({ service: 'laboratoire', itemId: stockItem.id, itemName: stockItem.name, kind: 'sortie', qty: item.qty, note: `Examen : ${examName}` });
+    }
+  };
+
+  /** Inventaire journalier : écarts → ajustement automatique du stock + traçabilité. */
+  const addLabInventory = (entry: Omit<InventoryEntry, 'id' | 'date' | 'by'> & { by?: string }) => {
+    const full: InventoryEntry = { ...entry, id: generateId('INV'), date: new Date().toISOString(), by: entry.by || currentUser?.name || 'Laborantin' };
+    setLabInventory(prev => [full, ...prev].slice(0, 400));
+    for (const it of full.items) {
+      const stockItem = labStock.find(st => st.name.toLowerCase() === it.name.toLowerCase());
+      if (!stockItem || it.gap === 0) continue;
+      setLabStock(prev => prev.map(st => st.name.toLowerCase() === it.name.toLowerCase() ? { ...st, quantity: it.counted } : st));
+      recordStockMovement({
+        service: 'laboratoire', itemId: stockItem.id, itemName: it.name,
+        kind: 'ajustement', qty: Math.abs(it.gap),
+        note: `Inventaire — écart ${it.gap > 0 ? 'négatif' : 'positif'} (${it.expected} attendu / ${it.counted} compté)`,
+      });
+    }
+  };
+
+  /** Déclaration d'une perte / casse / péremption au labo. */
+  const declareLabLoss = (item: { name: string }, qty: number, kind: 'perte' | 'casse' | 'peremption', note?: string) => {
+    const stockItem = labStock.find(st => st.name.toLowerCase() === item.name.toLowerCase());
+    if (!stockItem) return;
+    setLabStock(prev => prev.map(st => st.name.toLowerCase() === item.name.toLowerCase() ? { ...st, quantity: Math.max(0, st.quantity - qty) } : st));
+    recordStockMovement({ service: 'laboratoire', itemId: stockItem.id, itemName: stockItem.name, kind, qty, note });
+  };
+
+  /** Objectifs de soins — plan de suivi infirmier prescrit par le médecin. */
+  const addCareObjectives = (patientId: string, patientName: string, labels: string[]) => {
+    const newOnes: CareObjective[] = labels.filter(l => l.trim()).map(l => ({
+      id: generateId('OBJ'), patientId, patientName, label: l.trim(),
+      status: 'todo' as const, createdAt: new Date().toISOString(),
+      createdBy: currentUser?.name || 'Médecin',
+    }));
+    if (newOnes.length === 0) return;
+    setCareObjectives(prev => [...prev, ...newOnes]);
+    pushAudit('consignes', `${newOnes.length} objectif(s) de soin(s) — ${patientName}`);
+  };
+  const completeCareObjective = (id: string, note?: string) => {
+    setCareObjectives(prev => prev.map(o => o.id === id
+      ? { ...o, status: 'done' as const, doneAt: new Date().toISOString(), doneBy: currentUser?.name || 'Infirmier(ère)', note }
+      : o));
   };
   const registerUser = (user: User) => {
     setUsers(prev => [...prev.filter(u => u.id !== user.id), user]);
@@ -1865,12 +2096,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return true;
   };
   const addPurchaseOrder = (po: PurchaseOrder) => setPurchaseOrders(prev => [...prev, po]);
-  const updatePurchaseOrder = (id: string, updates: Partial<PurchaseOrder>) => setPurchaseOrders(prev => prev.map(po => po.id === id ? { ...po, ...updates } : po));
+  const updatePurchaseOrder = (id: string, updates: Partial<PurchaseOrder>) => {
+    setPurchaseOrders(prev => prev.map(po => po.id === id ? { ...po, ...updates } : po));
+    // Comptabilité générale : approbation d'un PO = DÉPENSE 'achat' au grand livre
+    if (updates.status === 'approved') {
+      const po = purchaseOrders.find(x => x.id === id);
+      if (po) addLedgerEntry({ category: 'achat', source: po.service === 'pharmacie' ? 'pharmacie' : po.service === 'laboratoire' ? 'laboratoire' : 'imagerie', label: `Achat approuvé ${po.id} — ${po.items.slice(0, 40)}`, amount: po.amount, ref: po.id });
+    }
+  };
   const addMaintenanceQuote = (mq: MaintenanceQuote) => setMaintenanceQuotes(prev => [...prev, mq]);
-  const updateMaintenanceQuote = (id: string, updates: Partial<MaintenanceQuote>) => setMaintenanceQuotes(prev => prev.map(mq => mq.id === id ? { ...mq, ...updates } : mq));
+  const updateMaintenanceQuote = (id: string, updates: Partial<MaintenanceQuote>) => {
+    setMaintenanceQuotes(prev => prev.map(mq => mq.id === id ? { ...mq, ...updates } : mq));
+    // Comptabilité générale : approbation d'un devis = DÉPENSE 'maintenance'
+    if (updates.status === 'approved') {
+      const mq = maintenanceQuotes.find(x => x.id === id);
+      if (mq) addLedgerEntry({ category: 'maintenance', source: mq.service === 'laboratoire' ? 'laboratoire' : 'imagerie', label: `Maintenance approuvée ${mq.id} — ${mq.equipment.slice(0, 50)}`, amount: mq.amount, ref: mq.id });
+    }
+  };
   const addPayment = (payment: Payment) => {
     setPayments(prev => [...prev, payment]);
     pushAudit('paiement', `${payment.totalPaid.toLocaleString('fr-GN')} GNF — ${payment.items.length} item(s)${payment.insuranceProvider ? ' — ' + payment.insuranceProvider : ''}`);
+    // Comptabilité générale : écriture de la RECETTE au grand livre
+    addLedgerEntry({
+      category: 'recette', source: 'caisse',
+      label: `Encaissement ${payment.id} — ${payment.items.map(i => i.name).slice(0, 2).join(', ')}`,
+      amount: payment.totalPaid, ref: payment.id,
+    });
   };
   const updateStockItem = (id: string, updates: Partial<StockItem>) =>
     setPharmacyStock(prev => prev.map(it => it.id === id ? { ...it, ...updates } : it));
@@ -1907,6 +2158,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dischargePatient, declareDeath, cancelOrder, renewOrder, mergePatients, refundPayment,
     hospitalizePatient, pushPatientRecord, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes,
     tenants, tenant, tenantSlug: TENANT_SLUG, createTenant, storePatientPdf,
+    pricing, getPricing, setPricing, suppliers, addSupplier, removeSupplier,
+    stockMovements, recordStockMovement, ledger, addLedgerEntry,
+    labStock, setLabStock, labKits, saveLabKit, removeLabKit, consumeLabKit, labInventory, addLabInventory, declareLabLoss,
+    employees, setEmployees, careObjectives, addCareObjectives, completeCareObjective,
     addAppointment, updateAppointment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,
@@ -1939,7 +2194,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     beds, addBed, removeBed,
     auditLog,
     labors, emergencyProtocols, pregnancies, pfEpisodes, episodes,
-    tenants,
+    tenants, pricing,
+    suppliers, stockMovements, ledger, labStock, labKits, labInventory, employees, careObjectives,
     serviceBudgets, pharmacyStock, hospitalProfile,
   ]);
 

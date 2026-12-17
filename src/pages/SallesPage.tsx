@@ -13,7 +13,7 @@ import { RecordsTimeline } from '../components/RecordsTimeline';
  * dossiers consultables (état, évolution, constantes, résultats).
  */
 export default function SallesPage() {
-  const { beds, patients, currentUser } = useApp();
+  const { beds, patients, currentUser, careObjectives } = useApp();
   const navigate = useNavigate();
   const [focusBedId, setFocusBedId] = useState<string | null>(null);
 
@@ -153,6 +153,22 @@ export default function SallesPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Plan de suivi infirmier : objectifs prescrits */}
+            {(() => {
+              const objs = careObjectives.filter(o => o.patientId === focusPatient.id);
+              if (objs.length === 0) return null;
+              return (
+                <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                  <p className="text-xs font-bold text-amber-900 uppercase tracking-wider">🎯 Objectifs de soins</p>
+                  {objs.map(o => (
+                    <p key={o.id} className={`text-xs ${o.status === 'done' ? 'text-emerald-700 line-through' : 'text-slate-700 font-medium'}`}>
+                      {o.status === 'done' ? '✅' : '⬜'} {o.label}{o.status === 'done' && o.doneBy ? ` — ${o.doneBy}` : ''}
+                    </p>
+                  ))}
+                </div>
+              );
+            })()}
 
             {/* État & évolution : constantes + résultats — timeline partagée */}
             <RecordsTimeline records={focusPatient.medicalRecords || []} />
