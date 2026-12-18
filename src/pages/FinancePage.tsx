@@ -338,21 +338,25 @@ export default function FinancePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {[...entries].reverse().slice(0, 80).map(l => (
-                        <tr key={l.id} className={`hover:bg-slate-50 ${l.category === 'recette' ? 'bg-emerald-50/40' : ''}`}>
-                          <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{new Date(l.date).toLocaleDateString('fr-FR')}</td>
-                          <td className="px-3 py-2">
-                            <span className={`font-bold ${l.category === 'recette' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                              {l.category === 'recette' ? '↘ Recette' : (catLabels[l.category] || l.category)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2"><Badge variant="outline" className="text-[10px] capitalize">{l.source}</Badge></td>
-                          <td className="px-3 py-2 text-slate-600 max-w-[260px] truncate" title={l.label}>{l.label}</td>
-                          <td className={`px-3 py-2 text-right font-bold whitespace-nowrap ${l.category === 'recette' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                            {l.category === 'recette' ? '+' : '−'}{formatCurrency(l.amount)}
-                          </td>
-                        </tr>
-                      ))}
+                      {[...entries].reverse().slice(0, 80).map(l => {
+                        const isRec = l.category === 'recette';
+                        const neg = l.amount < 0; // contrepassation (remboursement)
+                        return (
+                          <tr key={l.id} className={`hover:bg-slate-50 ${isRec && !neg ? 'bg-emerald-50/40' : isRec ? 'bg-amber-50/40' : ''}`}>
+                            <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{new Date(l.date).toLocaleDateString('fr-FR')}</td>
+                            <td className="px-3 py-2">
+                              <span className={`font-bold ${isRec ? (neg ? 'text-amber-700' : 'text-emerald-700') : 'text-rose-700'}`}>
+                                {isRec ? (neg ? '↩ Recette inversée' : '↘ Recette') : (catLabels[l.category] || l.category)}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2"><Badge variant="outline" className="text-[10px] capitalize">{l.source}</Badge></td>
+                            <td className="px-3 py-2 text-slate-600 max-w-[260px] truncate" title={l.label}>{l.label}</td>
+                            <td className={`px-3 py-2 text-right font-bold whitespace-nowrap ${isRec ? (neg ? 'text-amber-700' : 'text-emerald-700') : 'text-rose-700'}`}>
+                              {isRec ? (neg ? '−' : '+') : '−'}{formatCurrency(Math.abs(l.amount))}
+                            </td>
+                          </tr>
+                        );
+                      })}
                       {entries.length === 0 && (
                         <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500 italic">Aucune écriture sur cette période.</td></tr>
                       )}

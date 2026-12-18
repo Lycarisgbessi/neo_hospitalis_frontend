@@ -1329,13 +1329,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Décrément d'un kit après un examen : réactifs consommés + mouvements. */
   const consumeLabKit = (examName: string) => {
     const kit = labKits.find(k => k.examName.toLowerCase() === examName.trim().toLowerCase());
-    if (!kit) return;
+    if (!kit) {
+      // Audit : examen sans kit configuré — traçabilité explicite (pas de crash silencieux)
+      pushAudit('kits', `Aucun kit configuré pour l'examen « ${examName} » — consommation non tracée au stock`);
+      return;
+    }
     for (const item of kit.items) {
       const stockItem = labStock.find(st => st.name.toLowerCase() === item.name.toLowerCase());
-      if (!stockItem) continue;
+      if (!stockItem) {
+        pushAudit('kits', `Réactif « ${item.name} » du kit ${kit.examName} absent du stock`);
+        continue;
+      }
+      const rupture = stockItem.quantity < item.qty;
       const newQty = Math.max(0, stockItem.quantity - item.qty);
       setLabStock(prev => prev.map(st => st.id === stockItem.id ? { ...st, quantity: newQty } : st));
-      recordStockMovement({ service: 'laboratoire', itemId: stockItem.id, itemName: stockItem.name, kind: 'sortie', qty: item.qty, note: `Examen : ${examName}` });
+      recordStockMovement({
+        service: 'laboratoire', itemId: stockItem.id, itemName: stockItem.name, kind: 'sortie', qty: item.qty,
+        note: `Examen : ${examName}${rupture ? ` — RUPTURE (besoin ${item.qty}, stock ${stockItem.quantity})` : ''}`,
+      });
     }
   };
 
@@ -1930,6 +1941,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const assignBed = (bedId: string, patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
     if (!patient || patient.status !== 'hospitalized') return;
+    // Garde anti-double affectation : un lit non libre n'est jamais écrasé (trace explicite)
+    const bed = beds.find(b => b.id === bedId);
+    if (bed && bed.status !== 'free') {
+      pushAudit('lits', `Affectation refusée : lit ${bed.id} (${bed.room}) déjà occupé par ${bed.patientName}`);
+      return;
+    }
+    // Garde : un patient hospitalisé n'occupe qu'UN lit — pas de double affectation
+    const alreadyInBed = beds.find(b => b.status === 'occupied' && b.patientId === patientId);
+    if (alreadyInBed) {
+      pushAudit('lits', `Affectation refusée : ${patient.name} occupe déjà le lit ${alreadyInBed.id} (${alreadyInBed.room})`);
+      return;
+    }
     setBeds(prev => prev.map(b => b.id === bedId && b.status === 'free'
       ? { ...b, status: 'occupied', patientId: patient.id, patientName: patient.name, since: new Date().toISOString() }
       : b));
@@ -1985,6 +2008,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPayments(prev => prev.map(p => p.id === id
       ? { ...p, refunded: true, refundedAt: new Date().toISOString() }
       : p));
+
+    // Contrepassation comptable : le remboursement annule la recette au grand livre
+    // (écriture négative) — le bilan net reste exact après remboursement.
+    addLedgerEntry({
+      category: 'recette', source: 'caisse',
+      label: `Remboursement ${payment.id} — contrepassation`,
+      amount: -payment.totalPaid, ref: payment.id,
+    });
 
     const affectedOrders: string[] = [];
     let consultationRestored = false;
