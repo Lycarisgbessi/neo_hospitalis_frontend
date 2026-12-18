@@ -3,8 +3,7 @@ import { Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
 import { useApp, hashPassword } from '../context/AppContext';
 import {
   ShieldPlus, LayoutDashboard, Users, CreditCard, Activity, Syringe, Settings, LogOut, BedDouble,
-  TestTube, Crosshair, Store, Baby, Menu, X, ChevronsLeft, ChevronsRight, Lock, ShieldAlert, Moon, Sun,
-} from 'lucide-react';
+  TestTube, Crosshair, Store, Baby, Menu, X, ChevronsLeft, ChevronsRight, Lock, ShieldAlert, Moon, Sun, TrendingUp, CalendarDays} from 'lucide-react';
 import { cn } from '../lib/utils';
 import { AIAssistant } from '../components/AIAssistant';
 import { GlobalPatientSearch } from '../components/GlobalPatientSearch';
@@ -157,6 +156,8 @@ export default function DashboardLayout() {
       items.push({ path: '/salles', label: "Salles d'Hospi", icon: BedDouble });
       items.push({ path: '/doctor', label: 'Médecin Général', icon: Activity });
       if (activeModules.gynecologie) items.push({ path: '/gyneco', label: 'Gynécologie', icon: Baby });
+      if (activeModules.gynecologie) items.push({ path: '/maternite', label: 'Dash. Maternité', icon: TrendingUp });
+      items.push({ path: '/gardes', label: 'Planning Gardes', icon: CalendarDays });
       if (activeModules.gynecologie) items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
       if (activeModules.pediatrie) items.push({ path: '/pediatrie', label: 'Pédiatrie', icon: Baby });
       items.push({ path: '/infirmier', label: 'Infirmier', icon: Syringe });
@@ -175,8 +176,10 @@ export default function DashboardLayout() {
     } else if (currentUser.role === 'medecin') {
       if (currentUser.service === 'gynecologie') {
         items.push({ path: '/gyneco', label: 'Gynéco-Obstétrique', icon: Users });
+        items.push({ path: '/maternite', label: 'Dash. Maternité', icon: TrendingUp });
         items.push({ path: '/doctor', label: 'Consult. Générales', icon: Activity });
         items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
+        items.push({ path: '/gardes', label: 'Planning Gardes', icon: CalendarDays });
         items.push({ path: '/bloc', label: 'Bloc Opératoire', icon: Syringe });
       } else if (currentUser.service === 'pediatrie') {
         items.push({ path: '/pediatrie', label: 'Pédiatrie', icon: Baby });
@@ -191,8 +194,10 @@ export default function DashboardLayout() {
     } else if (currentUser.role === 'infirmier' || currentUser.role === 'sage_femme') {
       if (currentUser.role === 'sage_femme') {
         items.push({ path: '/sage-femme', label: 'Espace Sage-Femme', icon: Baby });
+        items.push({ path: '/maternite', label: 'Dash. Maternité', icon: TrendingUp });
         items.push({ path: '/gyneco', label: 'Maternité (DPU)', icon: Baby });
         items.push({ path: '/salle-naissance', label: 'Salle de Naissance', icon: Activity });
+        items.push({ path: '/gardes', label: 'Planning Gardes', icon: CalendarDays });
       } else {
         items.push({ path: '/infirmier', label: 'Soins Infirmiers', icon: Syringe });
       }

@@ -90,6 +90,7 @@
 10. **PediatriePage** (`/pediatrie`) — même shell + calendrier PEV (`buildVaccinationCalendar`, retards), surveillance croissance (PC/poids/taille), données néonatales, bons transfert PDF.
 
 ### Circuit hospitalisation & maternité
+*(V2 : gémellités supportées au partogramme — babies[] par bébé avec dossier lié + forfait supplémentaire 150 k + 2 certificats ; calendrier post-natal OMS CPoN J1/J3/J7/S6 dans GynecoPage/SageFemmePage avec forfait 20 k ; carnet de suivi de grossesse PDF (buildCarnetCpnPdf) ; dashboard maternité dédié `/maternite` (HMIS 12 indicateurs, taux césarienne OMS 10-15 %, PDLV, CPoN, travails actifs) ; planning de gardes 24/7 `/gardes` (conflits, alarmes de couverture, résumé mensuel — lib/planning.ts).*
 11. **SallesPage** (`/salles`) — salles → lits → patients, jauge occupation, durée séjour, dernières constantes, panneau dossier (objectifs de soins + RecordsTimeline), handoff rôle-aware (infirmier→/infirmier, sage_femme→/sage-femme, sinon /doctor via `hospi_focusPatientId`).
 12. **NursePage** (`/infirmier`) — constantes des hospitalisés (record `constantes` + médecin notifié), **plan de suivi : objectifs de soins** (todo → « Marquer fait »), ordres de soins à exécuter, soins récents (record `soin_infirmier`).
 13. **SageFemmePage** (`/sage-femme`) — grossesses actives (calendrier OMS X/8 + PDLV/LTFU), hospitalisées maternité (constantes), actes de soins.

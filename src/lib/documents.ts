@@ -44,7 +44,7 @@ function normalizeDataUrl(raw: string): string {
 export function docNumberFor(docType: string, ref: string): string {
   const prefixes: Record<string, string> = {
     dossier: 'DOS', ordonnance: 'ORD', bon: 'BON', resultat: 'RES',
-    recu: 'REC', transfert: 'TRF',
+    recu: 'REC', transfert: 'TRF', carnet: 'CAR',
   };
   return `${prefixes[docType] ?? 'DOC'}-${(ref || 'X').split('-').pop()}`;
 }
@@ -498,4 +498,131 @@ export function buildBonTransfertPdf(input: { patient: PdtLite; fromService: str
   doc.text('Le patient est orienté vers le service d\'accueil ; une nouvelle consultation y sera facturée.', M, y);
   drawSignature(doc, Math.min(y + 14, 272), `Dr ${input.prescriber}`);
   return finalize(doc, 'transfert', ref, input.patient.name);
+}
+
+/** CARNET DE SUIVI DE GROSSESSE — document remis à la patiente (multi-pages). */
+export interface CarnetContactLite { date: string; specialtyData?: Record<string, unknown>; }
+export interface CarnetScheduleRow { contact: number; sa: number; plannedDate: string | null; doneAt?: string; status: string; }
+
+export function buildCarnetCpnPdf(input: {
+  patient: PdtLite & { phone?: string; bloodGroup?: string; rhFactor?: string };
+  profile: ProfileLite;
+  episode: { ddr?: string; dpa?: string; openedAt: string; status: string; issue?: string; closedAt?: string };
+  schedule: CarnetScheduleRow[];
+  contacts: CarnetContactLite[];
+  gravida?: number;
+  para?: number;
+  vatDoses?: { dose: string; date: string }[];
+  birth?: { date: string; outcome: string; babies?: { sexe: string; poids: string; apgar?: string; nom?: string }[] };
+  doctorName?: string;
+}): GeneratedDoc {
+  const doc = newDoc();
+  const ref = docNumberFor('carnet', 'CPN');
+  let y = drawHeader(doc, input.profile, 'Carnet de Suivi de Grossesse', `N° ${ref}`);
+  y = drawPatient(doc, input.patient, y, [input.patient.phone, input.patient.bloodGroup ? `Groupe : ${input.patient.bloodGroup}${input.patient.rhFactor ?? ''}` : ''].filter(Boolean).join(' · '));
+
+  // ── I. Situation obstétricale ──
+  y = drawFields(doc, [
+    ['DDR', input.episode.ddr ? new Date(input.episode.ddr).toLocaleDateString('fr-FR') : '—'],
+    ['DPA', input.episode.dpa ? new Date(input.episode.dpa).toLocaleDateString('fr-FR') : '—'],
+    ['Gestité (G)', input.gravida != null ? String(input.gravida + 1) : '—'],
+    ['Parité (P)', input.para != null ? String(input.para) : '—'],
+    ['Ouverture du suivi', new Date(input.episode.openedAt).toLocaleDateString('fr-FR')],
+    ['Statut', input.episode.status === 'active' ? 'Grossesse en cours' : `Clôturée — ${input.episode.issue ?? '—'}`],
+  ], M, y + 2, CONTENT_W, 2);
+
+  // VAT (anatoxine)
+  if (input.vatDoses && input.vatDoses.length > 0) {
+    y += 2;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK);
+    doc.text('VAT (anatoxine tétanique) :', M, y);
+    y += 4.5;
+    doc.setFont('helvetica', 'normal');
+    doc.text(input.vatDoses.map(v => `${v.dose} — ${new Date(v.date).toLocaleDateString('fr-FR')}`).join('  ·  '), M, y);
+    y += 6;
+  }
+
+  // ── II. Calendrier des 8 contacts OMS ──
+  if (y > 210) { doc.addPage(); y = 20; }
+  y += 4;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...ACCENT);
+  doc.text('Calendrier des 8 contacts OMS 2016', M, y);
+  y += 3;
+  autoTable(doc, {
+    startY: y,
+    margin: { left: M, right: M },
+    styles: { fontSize: 8, cellPadding: 1.5 },
+    headStyles: { fillColor: ACCENT, textColor: 255 },
+    head: [['Contact', 'SA', 'Date prévue', 'Réalisée', 'Statut']],
+    body: input.schedule.map(r => [
+      `CPN ${r.contact}`, `${r.sa} SA`,
+      r.plannedDate ? new Date(r.plannedDate).toLocaleDateString('fr-FR') : '—',
+      r.doneAt ? new Date(r.doneAt).toLocaleDateString('fr-FR') : '—',
+      r.status === 'done' ? 'Honorée' : r.status === 'late' ? 'En retard' : 'À venir',
+    ]),
+  });
+  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+
+  // ── III. Une page par CPN réalisée ──
+  const cpnLabels: Record<string, string> = {
+    typeCpn: 'Type de contact', sa: 'Âge gestationnel (SA)', hu: 'Hauteur utérine',
+    presentation: 'Présentation', bcf: 'BFC (battements fœtaux)', maf: 'MAF (mouvements actifs fœtaux)',
+    oedemes: 'Œdèmes', proteinesUrine: 'Protéines urinaires', anemie: 'Anémie',
+    vaccins: 'VAT', supplementation: 'Supplémentation', conseils: 'Conseils', echo: 'Échographie',
+  };
+  for (const cons of input.contacts) {
+    doc.addPage();
+    let cy = drawHeader(doc, input.profile, 'Contact Prénatal (CPN)', `N° ${ref} · CPN`);
+    const d = (cons.specialtyData ?? {}) as Record<string, string>;
+    cy = drawFields(doc, [['Date', new Date(cons.date).toLocaleDateString('fr-FR')], ...(d.typeCpn ? [['Contact', d.typeCpn] as [string, string]] : [])], M, cy, CONTENT_W, 2);
+    const rows: [string, string][] = Object.entries(cpnLabels)
+      .filter(([k]) => k !== 'typeCpn' && d[k])
+      .map(([k, label]) => [label, d[k]]);
+    cy = drawFields(doc, rows, M, cy + 2, CONTENT_W, 2);
+    if (d.conseils) {
+      cy += 2;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK);
+      doc.text('Conseils :', M, cy);
+      cy += 4.5;
+      doc.setFont('helvetica', 'normal');
+      for (const l of wrapLines(doc, d.conseils, CONTENT_W - 4, 9)) { doc.text(l, M, cy); cy += 4.5; }
+    }
+    if (d.echo) {
+      cy += 2;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK);
+      doc.text('Échographie :', M, cy);
+      cy += 4.5;
+      doc.setFont('helvetica', 'normal');
+      for (const l of wrapLines(doc, d.echo, CONTENT_W - 4, 9)) { doc.text(l, M, cy); cy += 4.5; }
+    }
+    drawSignature(doc, Math.min(cy + 10, 272), 'Sage-femme / Médecin');
+  }
+
+  // ── IV. Naissance (si épisode clos avec accouchement) ──
+  if (input.birth) {
+    doc.addPage();
+    let by = drawHeader(doc, input.profile, 'Résumé de Naissance', `N° ${ref} · NAI`);
+    by = drawFields(doc, [
+      ['Date de naissance', new Date(input.birth.date).toLocaleDateString('fr-FR')],
+      ['Issue', input.birth.outcome],
+      ['Nombre de bébés', String(input.birth.babies?.length ?? 1)],
+    ], M, by, CONTENT_W, 2);
+    if (input.birth.babies && input.birth.babies.length > 0) {
+      autoTable(doc, {
+        startY: by,
+        margin: { left: M, right: M },
+        styles: { fontSize: 8.5, cellPadding: 1.5 },
+        headStyles: { fillColor: ACCENT, textColor: 255 },
+        head: [['Enfant', 'Sexe', 'Poids (g)', 'Apgar 1/5']],
+        body: input.birth.babies.map((b, i) => [b.nom ?? `Bébé ${i + 1}`, b.sexe === 'M' ? 'Masculin' : 'Féminin', b.poids, b.apgar ?? '—']),
+      });
+    }
+    drawSignature(doc, 272, 'Maternité');
+  }
+
+  // Signature générale sur la dernière page du carnet
+  if (input.contacts.length === 0 || !input.birth) {
+    drawSignature(doc, Math.min(y + 8, 272), input.doctorName || 'Sage-femme suivante');
+  }
+  return finalize(doc, 'carnet', ref, input.patient.name);
 }

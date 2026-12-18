@@ -42,7 +42,7 @@ const DIL_COLOR = '#4f46e5';
 const BCF_COLOR = '#0891b2';
 
 export default function PartogrammePage() {
-  const { labors, emergencyProtocols, patients, openLabor, addLaborMeasurement, closeLabor, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, addConsultation, addOrder, addPatient, updatePatient, currentUser, hospitalProfile } = useApp();
+  const { labors, emergencyProtocols, patients, pregnancies, openLabor, addLaborMeasurement, closeLabor, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, addConsultation, addOrder, addPatient, updatePatient, closePregnancyEpisode, linkBabyToPregnancy, currentUser, hospitalProfile } = useApp();
   const toast = useToast();
 
   const [selectedLaborId, setSelectedLaborId] = useState<string | null>(null);
@@ -51,11 +51,10 @@ export default function PartogrammePage() {
   const [entryValue, setEntryValue] = useState('');
   const [showClose, setShowClose] = useState(false);
   const [closeOutcome, setCloseOutcome] = useState<'naissance' | 'cesarienne' | 'transfert'>('naissance');
-  const [babySexe, setBabySexe] = useState<'M' | 'F'>('M');
-  const [babyPoids, setBabyPoids] = useState('');
-  const [babyApgar1, setBabyApgar1] = useState('');
-  const [babyApgar5, setBabyApgar5] = useState('');
-  const [babyName, setBabyName] = useState('');
+  // Gémellité : bloc répétable par bébé (1 bloc par défaut — mono-bébé inchangé)
+  const [babiesDraft, setBabiesDraft] = useState<{ sexe: 'M' | 'F'; poids: string; apgar1: string; apgar5: string; name: string }[]>([
+    { sexe: 'M', poids: '', apgar1: '', apgar5: '', name: '' },
+  ]);
   const [newbornOpenId, setNewbornOpenId] = useState<string | null>(null);
   const [emergencyType, setEmergencyType] = useState<'eclampsie' | 'hpp' | 'dystocie' | 'cordon' | 'sepsis' | null>(null);
 
@@ -142,20 +141,28 @@ export default function PartogrammePage() {
 
   const handleCloseLabor = () => {
     if (!selectedLaborId || !selectedLabor) return;
-    // 1. Consultation d'accouchement pré-remplie depuis le partogramme
-    const babyBorn = closeOutcome === 'naissance'
-      ? { sexe: babySexe, poids: babyPoids || 'non renseigné', apgar1: babyApgar1 || '—', apgar5: babyApgar5 || '—' }
+    // 1. Consultation d'accouchement pré-remplie depuis le partogramme (gémellité : babies[])
+    const babies = closeOutcome === 'naissance'
+      ? babiesDraft.map((b, i) => ({
+          sexe: b.sexe,
+          poids: b.poids || 'non renseigné',
+          apgar1: b.apgar1 || '—',
+          apgar5: b.apgar5 || '—',
+          name: b.name.trim() || `Bébé ${i + 1} de ${selectedPatient?.name}`,
+        }))
       : undefined;
+    const first = babies?.[0];
     const specialtyData = {
       dateAdmission: selectedLabor.openedAt,
       dilatation: lastDil?.value ?? '',
       mode: closeOutcome === 'cesarienne' ? 'Césarienne' : closeOutcome === 'naissance' ? 'Voie Basse' : 'Transfert',
-      dateNaissance: babyBorn ? new Date().toISOString() : '',
-      sexe: babyBorn?.sexe ?? '',
-      poidsNouveauNe: babyBorn?.poids ?? '',
-      apgar: babyBorn ? `${babyBorn.apgar1}/${babyBorn.apgar5}` : '',
+      dateNaissance: babies ? new Date().toISOString() : '',
+      sexe: first?.sexe ?? '',
+      poidsNouveauNe: first?.poids ?? '',
+      apgar: first ? `${first.apgar1}/${first.apgar5}` : '',
+      babies: babies?.map(b => ({ sexe: b.sexe, poids: b.poids, apgar: `${b.apgar1}/${b.apgar5}`, nom: b.name })) ?? [],
       delivrance: closeOutcome === 'naissance' ? 'Délivrance dirigée (partogramme)' : '',
-      soins: babyBorn ? 'Séchage, peau à peau, vitamine K' : '',
+      soins: babies ? 'Séchage, peau à peau, vitamine K' : '',
     };
     addConsultation({
       id: generateId('CONS-GYN'),
@@ -170,12 +177,12 @@ export default function PartogrammePage() {
       physicalExam: { inspection: '', palpation: '', percussion: '', auscultation: '' },
       anamnese: '',
       differentialDiagnosis: '',
-      finalDiagnosis: `Accouchement — ${closeOutcome}`,
+      finalDiagnosis: `Accouchement — ${closeOutcome}${babies && babies.length > 1 ? ' (gémellité)' : ''}`,
       status: 'completed',
       specialtyType: 'accouchement',
       specialtyData,
     });
-    // 2. Forfait obstétrical
+    // 2. Forfaits : 1 forfait accouchement par travail + 1 forfait par bébé supplémentaire
     const pkg = closeOutcome === 'cesarienne' ? OBSTETRIC_PACKAGES.cesarienne : closeOutcome === 'naissance' ? OBSTETRIC_PACKAGES.accouchementVb : null;
     if (pkg) {
       addOrder({
@@ -189,38 +196,63 @@ export default function PartogrammePage() {
         prescribedBy: currentUser?.name || 'Maternité',
       });
     }
-    // 3. Bébé lié si naissance
-    if (babyBorn && closeOutcome === 'naissance') {
-      const baby = {
-        id: generateId(`PAT-${new Date().getFullYear()}`),
-        name: babyName.trim() || `Bébé de ${selectedPatient?.name}`,
-        age: 0,
-        gender: babySexe,
-        arrivalTime: new Date().toISOString(),
-        status: 'waiting_payment' as const,
-        targetService: 'pediatrie',
-        consultationFeePaid: false,
-        admissionType: 'consultation' as const,
-        linkedPatientId: selectedLabor.patientId,
-        history: [],
-      };
-      addPatient(baby);
-      updatePatient(selectedLabor.patientId, {
-        childrenIds: [...(selectedPatient?.childrenIds || []), baby.id],
+    if (babies && babies.length > 1) {
+      addOrder({
+        id: generateId('ORD'),
+        patientId: selectedLabor.patientId,
+        type: 'forfait',
+        details: OBSTETRIC_PACKAGES.nouveauNeSup.label,
+        fee: OBSTETRIC_PACKAGES.nouveauNeSup.fee,
+        status: 'pending',
+        date: new Date().toISOString(),
+        prescribedBy: currentUser?.name || 'Maternité',
       });
     }
-    // 4. Clôture du travail (archive le partogramme au dossier)
-    closeLabor(selectedLaborId, closeOutcome, babyBorn);
+    // 3. Un dossier bébé par nouveau-né (gémellité) + lien épisode de grossesse
+    if (babies && closeOutcome === 'naissance') {
+      const episode = pregnancies.find(e => e.patientId === selectedLabor.patientId && e.status === 'active');
+      const babyIds: string[] = [];
+      for (const b of babies) {
+        const babyId = generateId(`PAT-${new Date().getFullYear()}`);
+        babyIds.push(babyId);
+        addPatient({
+          id: babyId,
+          name: b.name,
+          age: 0,
+          gender: b.sexe,
+          arrivalTime: new Date().toISOString(),
+          status: 'waiting_payment' as const,
+          targetService: 'pediatrie',
+          consultationFeePaid: false,
+          admissionType: 'consultation' as const,
+          linkedPatientId: selectedLabor.patientId,
+          history: [],
+        });
+        if (episode) linkBabyToPregnancy(episode.id, babyId);
+      }
+      updatePatient(selectedLabor.patientId, {
+        childrenIds: [...(selectedPatient?.childrenIds || []), ...babyIds],
+      });
+      // L'accouchement ferme l'épisode de grossesse (ancrage du calendrier post-natal CPoN)
+      if (episode) closePregnancyEpisode(episode.id, 'accouchement');
+    }
+    // 4. Clôture du travail (archive le partogramme au dossier — babies stockés)
+    closeLabor(selectedLaborId, closeOutcome, first ? { sexe: first.sexe, poids: first.poids, apgar1: first.apgar1, apgar5: first.apgar5 } : undefined, babies);
     setShowClose(false);
     setSelectedLaborId(null);
-    toast.success(`Travail clôturé — issue : ${closeOutcome}. Partogramme archivé au dossier.`);
+    toast.success(`Travail clôturé — issue : ${closeOutcome}${babies && babies.length > 1 ? ` — gémellité (${babies.length} bébés)` : ''}. Partogramme archivé au dossier.`);
   };
 
-  // ── Certificat de naissance (fenêtre autonome) ──
-  const printBirthCertificate = (labor: Labor) => {
+  // ── Certificat de naissance (fenêtre autonome — un certificat par bébé, gémellité gérée) ──
+  const printBirthCertificate = (labor: Labor, babyIndex = 0) => {
     if (!hospitalProfile) return;
+    const baby = (labor.babies && labor.babies[babyIndex]) || (babyIndex === 0 ? labor.babyBorn : undefined);
+    if (!baby) return;
+    const babyDisplayName = baby && 'name' in baby ? (baby as { name?: string }).name : undefined;
     const win = window.open('', '_blank', 'width=620,height=800');
     if (!win) return;
+    // Date de naissance = date de clôture du travail stockée (pas le moment de l'impression)
+    const birthDate = labor.closedAt ? new Date(labor.closedAt).toLocaleString('fr-FR') : new Date().toLocaleString('fr-FR');
     win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Certificat de naissance</title>
     <style>
       body { font-family: Georgia, serif; padding: 40px; color: #1e293b; }
@@ -234,12 +266,14 @@ export default function PartogrammePage() {
     </style></head><body>
     <div class="head"><h1>${hospitalProfile.name}</h1><div>${hospitalProfile.city} — République de Guinée</div></div>
     <h2>Certificat de Naissance</h2>
+    <div class="field"><span>Nom de l'enfant</span><b>${babyDisplayName ?? labor.patientName}</b></div>
     <div class="field"><span>Mère</span><b>${labor.patientName}</b></div>
     <div class="field"><span>Dossier maternel</span><b>${labor.patientId}</b></div>
-    <div class="field"><span>Date et heure de naissance</span><b>${labor.babyBorn ? new Date().toLocaleString('fr-FR') : new Date().toLocaleString('fr-FR')}</b></div>
-    <div class="field"><span>Sexe de l'enfant</span><b>${labor.babyBorn?.sexe === 'M' ? 'Masculin' : 'Féminin'}</b></div>
-    <div class="field"><span>Poids de naissance</span><b>${labor.babyBorn?.poids ?? '—'} g</b></div>
-    <div class="field"><span>Score d'Apgar (1/5 min)</span><b>${labor.babyBorn?.apgar1 ?? '—'} / ${labor.babyBorn?.apgar5 ?? '—'}</b></div>
+    <div class="field"><span>Date et heure de naissance</span><b>${birthDate}</b></div>
+    <div class="field"><span>Sexe de l'enfant</span><b>${baby.sexe === 'M' ? 'Masculin' : 'Féminin'}</b></div>
+    <div class="field"><span>Poids de naissance</span><b>${baby.poids ?? '—'} g</b></div>
+    <div class="field"><span>Score d'Apgar (1/5 min)</span><b>${baby.apgar1 ?? '—'} / ${baby.apgar5 ?? '—'}</b></div>
+    ${labor.babies && labor.babies.length > 1 ? `<div class="field"><span>Rang</span><b>Bébé ${babyIndex + 1} / ${labor.babies.length} (gémellité)</b></div>` : ''}
     <div class="field"><span>Lieu de naissance</span><b>${hospitalProfile.name}, ${hospitalProfile.city}</b></div>
     <div class="field"><span>Déclarant(e)</span><b>${currentUser?.name ?? ''}</b></div>
     <div class="foot">
@@ -357,8 +391,28 @@ export default function PartogrammePage() {
             )}
           </CardContent>
         </Card>
-      </div>
-    );
+
+      {/* Certificat de naissance (après clôture — un bouton par bébé en cas de gémellité) */}
+      {(() => {
+        const closed = newbornOpenId ? labors.find(l => l.id === newbornOpenId && l.status === 'closed') : null;
+        if (!closed || closed.outcome !== 'naissance') return null;
+        const count = closed.babies?.length ?? (closed.babyBorn ? 1 : 0);
+        if (count === 0) return null;
+        return (
+          <div className="fixed bottom-5 right-5 z-40 flex flex-col gap-2 items-end">
+            {Array.from({ length: count }, (_, i) => (
+              <Button key={i} className="bg-slate-900 hover:bg-slate-800 shadow-2xl" onClick={() => {
+                printBirthCertificate(closed, i);
+                setNewbornOpenId(null);
+              }}>
+                <Printer className="w-4 h-4 mr-1.5" /> Certificat de naissance{count > 1 ? ` — bébé ${i + 1}` : ''}
+              </Button>
+            ))}
+          </div>
+        );
+      })()}
+    </div>
+  );
   }
 
   // ── Vue partogramme détaillée ──
@@ -536,7 +590,12 @@ export default function PartogrammePage() {
           <CardTitle className="text-base flex items-center text-rose-800"><Waves className="w-4 h-4 mr-2" />Clôturer le travail</CardTitle>
         </CardHeader>
         <CardContent className="p-4 flex gap-2 flex-wrap">
-          <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={() => { setCloseOutcome('naissance'); setNewbornOpenId(selectedLaborId); setShowClose(true); }}>
+          <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={() => {
+            setCloseOutcome('naissance');
+            setNewbornOpenId(selectedLaborId);
+            setBabiesDraft([{ sexe: 'M', poids: '', apgar1: '', apgar5: '', name: '' }]);
+            setShowClose(true);
+          }}>
             <Baby className="w-4 h-4 mr-1.5" /> Naissance
           </Button>
           <Button variant="outline" onClick={() => { setCloseOutcome('cesarienne'); setShowClose(true); }}>Césarienne</Button>
@@ -552,31 +611,44 @@ export default function PartogrammePage() {
         <div className="py-4 space-y-4">
           {closeOutcome === 'naissance' && (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 block mb-1">Sexe du bébé</label>
-                  <select value={babySexe} onChange={e => setBabySexe(e.target.value as 'M' | 'F')} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
-                    <option value="M">Masculin</option><option value="F">Féminin</option>
-                  </select>
+              {babiesDraft.map((b, i) => (
+                <div key={i} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-rose-800 uppercase tracking-wider">Bébé {i + 1}{babiesDraft.length > 1 ? ` / ${babiesDraft.length}` : ''}</p>
+                    {babiesDraft.length > 1 && (
+                      <button type="button" onClick={() => setBabiesDraft(prev => prev.filter((_, j) => j !== i))} className="text-xs text-rose-600 hover:underline font-semibold">Retirer</button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-500 block mb-1">Sexe</label>
+                      <select value={b.sexe} onChange={e => setBabiesDraft(prev => prev.map((x, j) => j === i ? { ...x, sexe: e.target.value as 'M' | 'F' } : x))} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" aria-label={`Sexe bébé ${i + 1}`}>
+                        <option value="M">Masculin</option><option value="F">Féminin</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-500 block mb-1">Poids (g)</label>
+                      <Input type="number" value={b.poids} onChange={e => setBabiesDraft(prev => prev.map((x, j) => j === i ? { ...x, poids: e.target.value } : x))} aria-label={`Poids bébé ${i + 1}`} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-500 block mb-1">Apgar 1 min</label>
+                      <Input value={b.apgar1} onChange={e => setBabiesDraft(prev => prev.map((x, j) => j === i ? { ...x, apgar1: e.target.value } : x))} placeholder="ex: 8" aria-label={`Apgar1 bébé ${i + 1}`} />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-500 block mb-1">Apgar 5 min</label>
+                      <Input value={b.apgar5} onChange={e => setBabiesDraft(prev => prev.map((x, j) => j === i ? { ...x, apgar5: e.target.value } : x))} placeholder="ex: 9" aria-label={`Apgar5 bébé ${i + 1}`} />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-500 block mb-1">Nom du bébé (dossier lié)</label>
+                    <Input value={b.name} onChange={e => setBabiesDraft(prev => prev.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder={i === 0 ? `Bébé de ${selectedLabor.patientName}` : `Bébé ${i + 1} de ${selectedLabor.patientName}`} aria-label={`Nom bébé ${i + 1}`} />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 block mb-1">Poids (g)</label>
-                  <Input type="number" value={babyPoids} onChange={e => setBabyPoids(e.target.value)} />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 block mb-1">Apgar 1 min</label>
-                  <Input value={babyApgar1} onChange={e => setBabyApgar1(e.target.value)} placeholder="ex: 8" />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 block mb-1">Apgar 5 min</label>
-                  <Input value={babyApgar5} onChange={e => setBabyApgar5(e.target.value)} placeholder="ex: 9" />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-500 block mb-1">Nom du bébé (dossier lié)</label>
-                <Input value={babyName} onChange={e => setBabyName(e.target.value)} placeholder={`Bébé de ${selectedLabor.patientName}`} />
-              </div>
-              <p className="text-xs text-slate-500">À la clôture : consultation d'accouchement archivée, forfait facturé, bébé lié (linkedPatientId), partogramme archivé au dossier.</p>
+              ))}
+              <button type="button" onClick={() => setBabiesDraft(prev => [...prev, { sexe: 'M', poids: '', apgar1: '', apgar5: '', name: '' }])} className="w-full py-2.5 rounded-xl border-2 border-dashed border-rose-200 text-rose-700 text-sm font-semibold hover:bg-rose-50 transition-colors">
+                + Ajouter un jumeau (naissance gémellaire)
+              </button>
+              <p className="text-xs text-slate-500">À la clôture : consultation d'accouchement archivée, forfait facturé (+ forfait par bébé supplémentaire), un dossier bébé par nouveau-né, partogramme archivé, épisode de grossesse clôturé.</p>
             </>
           )}
           {closeOutcome === 'cesarienne' && <p className="text-sm text-slate-600">La césarienne se poursuit au Bloc Opératoire — forfait Césarienne facturé, partogramme archivé.</p>}
@@ -588,18 +660,6 @@ export default function PartogrammePage() {
         </DialogFooter>
       </Dialog>
 
-      {/* Certificat de naissance (après naissance) */}
-      {newbornOpenId === selectedLaborId && (
-        <div className="fixed bottom-5 right-5 z-40">
-          <Button className="bg-slate-900 hover:bg-slate-800 shadow-2xl" onClick={() => {
-            const closed = labors.find(l => l.id === newbornOpenId);
-            if (closed) printBirthCertificate(closed);
-            setNewbornOpenId(null);
-          }}>
-            <Printer className="w-4 h-4 mr-1.5" /> Certificat de naissance
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

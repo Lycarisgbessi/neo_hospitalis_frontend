@@ -104,3 +104,49 @@ describe('EPISODE_ISSUE_LABELS', () => {
     expect(Object.keys(EPISODE_ISSUE_LABELS)).toEqual(['accouchement', 'avortement', 'geu', 'mfiu', 'transfert']);
   });
 });
+
+// ── Calendrier post-natal OMS (CPoN J1/J3/J7/S6) ──
+import { buildPostnatalSchedule, countDoneCpon, nextCpon } from './pregnancy';
+
+describe('buildPostnatalSchedule', () => {
+  const birth = '2026-12-10'; // naissance
+
+  it('4 contacts planifiés depuis la naissance (J1/J3/J7/J42)', () => {
+    const rows = buildPostnatalSchedule(birth, []);
+    expect(rows).toHaveLength(4);
+    expect(rows.map(r => r.day)).toEqual([1, 3, 7, 42]);
+    expect(rows[0].plannedDate).toBe('2026-12-11'); // J1 = 24 h après
+    expect(rows[1].plannedDate).toBe('2026-12-13'); // J3
+    expect(rows[2].plannedDate).toBe('2026-12-17'); // J7
+    expect(rows[3].plannedDate).toBe('2027-01-21'); // 6 semaines
+  });
+
+  it('contact réalisé via specialtyData.cponDay (J3)', () => {
+    const rows = buildPostnatalSchedule(birth, [
+      { date: '2026-12-13T10:00:00', specialtyType: 'postpartum', specialtyData: { cponDay: 'J3' } },
+    ]);
+    expect(rows[1].status).toBe('done');
+    expect(rows[1].doneAt).toBe('2026-12-13T10:00:00');
+    expect(countDoneCpon(rows)).toBe(1);
+    expect(nextCpon(rows)?.contact).toBe('CPoN 1');
+  });
+
+  it('rapprochement par écart de dates (±1 jour) si cponDay absent', () => {
+    const rows = buildPostnatalSchedule(birth, [
+      { date: '2026-12-18T09:00:00', specialtyType: 'postpartum', specialtyData: {} }, // J8 → J7 ±1
+    ]);
+    expect(rows[2].status).toBe('done');
+  });
+
+  it('consultations d autre type ignorées', () => {
+    const rows = buildPostnatalSchedule(birth, [
+      { date: '2026-12-11T10:00:00', specialtyType: 'cpn', specialtyData: {} },
+    ]);
+    expect(countDoneCpon(rows)).toBe(0);
+  });
+
+  it('date de naissance invalide → calendrier vide', () => {
+    expect(buildPostnatalSchedule('', [])).toEqual([]);
+    expect(buildPostnatalSchedule('invalide', [])).toEqual([]);
+  });
+});

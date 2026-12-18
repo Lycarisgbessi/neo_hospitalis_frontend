@@ -49,7 +49,7 @@ const cdpRaw = (payload) => new Promise((res, rej) => {
 });
 
 await sleep(2500);
-const t = await cdpRaw({ method: "Target.createTarget", params: { url: "http://localhost:3000/" } });
+const t = await cdpRaw({ method: "Target.createTarget", params: { url: process.env.E2E_URL || "http://localhost:3000/" } });
 const att = await cdpRaw({ method: "Target.attachToTarget", params: { targetId: t.targetId, flatten: true } });
 const S = (method, params = {}) => cdpRaw({ method, params, sessionId: att.sessionId });
 const evalP = async (expr) => {

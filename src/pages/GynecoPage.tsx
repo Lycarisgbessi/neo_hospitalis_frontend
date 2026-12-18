@@ -18,7 +18,7 @@ import { computeCpnAlerts, computeAccouchementAlerts, computeDpaFromDdr, compute
 import { OBSTETRIC_PACKAGES } from '../context/AppContext';
 import { PROTOCOL_LABELS } from '../lib/partogramme';
 import { useToast } from '../components/Toast';
-import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp } from '../lib/pregnancy';
+import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp, buildPostnatalSchedule, countDoneCpon, nextCpon } from '../lib/pregnancy';
 import { searchIcd10, type Icd10Code, ptmeOrders, prophylaxieNourrisson, PTME_BABY_SCHEDULE, cervicalRecommendation, cervicalRescreenInterval, PF_METHODS } from '../lib/programmes';
 import { SgbvPanel, InfertilityPanel } from '../components/SgbvPanel';
 import { RecordsTimeline, RecordsSectionTitle } from '../components/RecordsTimeline';
@@ -103,7 +103,7 @@ const GYNECO_SCHEMAS: Record<string, Record<string, string>> = {
 };
 
 export default function GynecoPage() {
-  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, addAppointment, addCareObjectives, getPricing } = useApp();
+  const { patients, updatePatient, addPatient, currentUser, activeModules, addConsultation, addOrder, consultations, orders, users, dischargePatient, declareDeath, startConsultation, hospitalProfile, emergencyProtocols, labors, startEmergencyProtocol, toggleProtocolStep, closeEmergencyProtocol, pregnancies, openPregnancyEpisode, updateBirthPlan, closePregnancyEpisode, linkBabyToPregnancy, pfEpisodes, startPfEpisode, discontinuePf, hospitalizePatient, openCareEpisode, closeCareEpisode, attachConsultationToEpisode, episodes, storePatientPdf, addAppointment, addCareObjectives, getPricing } = useApp();
   const { registerPage, unregisterPage } = useAI();
   const toast = useToast();
 
@@ -292,7 +292,7 @@ export default function GynecoPage() {
   const [pf, setPf] = useState({ desirDEnfant: '', methodeAnterieure: '', methodeChoisie: '', prescriptions: '' });
   
   // Post-Partum State
-  const [postpartum, setPostpartum] = useState({ involution: '', lochies: '', cicatrice: '', perinee: '', allaitement: '', contraception: '' });
+  const [postpartum, setPostpartum] = useState({ involution: '', lochies: '', cicatrice: '', perinee: '', allaitement: '', contraception: '', cponDay: '' });
   // Audit GO : alertes cliniques obstétricales temps réel (CPN/suivi + accouchement)
   const cpnAlerts = useMemo(() => computeCpnAlerts({
     bcf: cpn.bcf,
@@ -556,6 +556,21 @@ export default function GynecoPage() {
       });
     }
 
+    // Calendrier post-natal OMS : forfait CPoN à chaque contact postpartum réalisé
+    if (consultType === 'postpartum' && postpartum.cponDay) {
+      const pkg = OBSTETRIC_PACKAGES.cpon;
+      addOrder({
+        id: generateId('ORD'),
+        patientId: selectedPatientId,
+        type: 'forfait',
+        details: `${pkg.label} — ${postpartum.cponDay === '42' ? 'S6 (6e semaine)' : 'J' + postpartum.cponDay}`,
+        fee: pkg.fee,
+        status: 'pending',
+        date: new Date().toISOString(),
+        prescribedBy: currentUser?.name || 'Maternité',
+      });
+    }
+
     return newConsultation;
   };
 
@@ -666,7 +681,7 @@ export default function GynecoPage() {
     setCpn({ typeCpn: 'CPN 1', ddr: '', dpa: '', sa: '', hu: '', presentation: '', bcf: '', maf: '', oedemes: '', proteinesUrine: '', anemie: '', vaccins: '', supplementation: '', conseils: '', echo: '' });
     setAccouchement({ dateAdmission: '', motif: '', membranes: '', dilatation: '', hauteur: '', contractions: '', bcfInitial: '', mode: '', dateNaissance: '', sexe: '', poidsNouveauNe: '', apgar: '', delivrance: '', soins: '', episiotomie: '', dechirure: '' });
     setPf({ desirDEnfant: '', methodeAnterieure: '', methodeChoisie: '', prescriptions: '' });
-    setPostpartum({ involution: '', lochies: '', cicatrice: '', perinee: '', allaitement: '', contraception: '' });
+    setPostpartum({ involution: '', lochies: '', cicatrice: '', perinee: '', allaitement: '', contraception: '', cponDay: '' });
     // Audit R1 : purge également orientation/hospitalisation/dictée pour
     // qu'aucune décision d'un patient ne se reporte sur un autre.
     setTransferTarget('');
@@ -1350,6 +1365,54 @@ export default function GynecoPage() {
                                  </div>
                                )}
 
+                               {/* Calendrier post-natal OMS (CPoN X/4) — ancré à la naissance */}
+                               {(() => {
+                                 const closedEp = pregnancies.find(e => e.patientId === selectedPatientId && e.status === 'closed' && e.issue === 'accouchement');
+                                 const birthLabor = labors.find(l => l.patientId === selectedPatientId && l.outcome === 'naissance' && l.status === 'closed');
+                                 const birthDate = closedEp?.closedAt || birthLabor?.closedAt;
+                                 if (!birthDate) return null;
+                                 const postnatalConsults = (selectedPatient?.history || [])
+                                   .map(id => consultations.find(c => c.id === id))
+                                   .filter(c => c && c.specialtyType === 'postpartum')
+                                   .map(c => ({ date: c!.date, specialtyType: c!.specialtyType, specialtyData: c!.specialtyData }));
+                                 const rows = buildPostnatalSchedule(birthDate, postnatalConsults);
+                                 const done = countDoneCpon(rows);
+                                 const next = nextCpon(rows);
+                                 return (
+                                   <div className="p-4 bg-orange-50 rounded-lg border border-orange-200 space-y-2">
+                                     <h4 className="text-sm font-bold text-orange-900 flex items-center justify-between">
+                                       <span>Calendrier post-natal (OMS)</span>
+                                       <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${done === 4 ? 'bg-emerald-600 text-white' : 'bg-orange-200 text-orange-800'}`}>{done}/4 contacts</span>
+                                     </h4>
+                                     {next && <p className="text-xs text-orange-800">Prochaine : <b>{next.contact}</b> (J{next.day}) — prévue le {new Date(next.plannedDate).toLocaleDateString('fr-FR')}{next.status === 'late' && ' — ⚠ en retard'}</p>}
+                                     <table className="w-full text-xs">
+                                       <thead><tr className="text-left text-orange-800 border-b border-orange-200">
+                                         <th className="py-1 pr-2 font-semibold">Contact</th>
+                                         <th className="py-1 pr-2 font-semibold">Jour</th>
+                                         <th className="py-1 pr-2 font-semibold">Date prévue</th>
+                                         <th className="py-1 pr-2 font-semibold">Réalisée</th>
+                                         <th className="py-1 font-semibold">Statut</th>
+                                       </tr></thead>
+                                       <tbody>
+                                         {rows.map(r => (
+                                           <tr key={r.contact} className="border-b border-orange-100 last:border-0">
+                                             <td className="py-1 pr-2 font-bold text-orange-800">{r.contact}</td>
+                                             <td className="py-1 pr-2">J{r.day}</td>
+                                             <td className="py-1 pr-2">{new Date(r.plannedDate).toLocaleDateString('fr-FR')}</td>
+                                             <td className="py-1 pr-2">{r.doneAt ? new Date(r.doneAt).toLocaleDateString('fr-FR') : '—'}</td>
+                                             <td className="py-1">
+                                               {r.status === 'done' && <span className="text-emerald-700 font-semibold">✓ Honorée</span>}
+                                               {r.status === 'late' && <span className="text-red-600 font-bold">⚠ En retard</span>}
+                                               {r.status === 'upcoming' && <span className="text-sky-600 font-medium">À venir</span>}
+                                             </td>
+                                           </tr>
+                                         ))}
+                                       </tbody>
+                                     </table>
+                                   </div>
+                                 );
+                               })()}
+
                                {/* P1 : plan de naissance (G2-028) */}
                                {activeEpisode && (
                                  <div className="p-4 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
@@ -1618,6 +1681,19 @@ export default function GynecoPage() {
                                <div className="grid grid-cols-2 gap-3">
                                   <div><label htmlFor="f-gynecopage-872" className="text-xs font-semibold text-slate-500 block mb-1">Cicatrice / Périnée</label><Input id="f-gynecopage-869" value={postpartum.cicatrice} onChange={e=>setPostpartum({...postpartum, cicatrice: e.target.value})} className="bg-white"/></div>
                                   <div><label className="text-xs font-semibold text-slate-500 block mb-1">Allaitement</label><Input id="f-gynecopage-872" value={postpartum.allaitement} onChange={e=>setPostpartum({...postpartum, allaitement: e.target.value})} placeholder="Exclusif / Mixte..." className="bg-white"/></div>
+                               </div>
+                               <div className="grid grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="text-xs font-semibold text-slate-500 block mb-1">Contact post-natal OMS <span className="text-red-500">*</span></label>
+                                    <select value={postpartum.cponDay} onChange={e=>setPostpartum({...postpartum, cponDay: e.target.value})} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
+                                      <option value="">Sélectionner le contact…</option>
+                                      <option value="1">CPoN 1 — J1 (24 h)</option>
+                                      <option value="3">CPoN 2 — J3</option>
+                                      <option value="7">CPoN 3 — J7</option>
+                                      <option value="42">CPoN 4 — S6 (6ᵉ semaine)</option>
+                                    </select>
+                                  </div>
+                                  <div><label className="text-xs font-semibold text-slate-500 block mb-1">Contraception</label><Input value={postpartum.contraception} onChange={e=>setPostpartum({...postpartum, contraception: e.target.value})} placeholder="Méthode adoptée…" className="bg-white"/></div>
                                </div>
                             </div>
                           )}

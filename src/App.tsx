@@ -20,6 +20,8 @@ import BlocPage from './pages/BlocPage';
 import PartogrammePage from './pages/PartogrammePage';
 import SallesPage from './pages/SallesPage';
 import SageFemmePage from './pages/SageFemmePage';
+import MaterniteDashboard from './pages/MaterniteDashboard';
+import GardesPage from './pages/GardesPage';
 import { AIProvider } from './context/AIContext';
 import { ToastProvider, useToast } from './components/Toast';
 import { ModuleType } from './context/AppContext';
@@ -122,6 +124,8 @@ function MainApp() {
         <Route path="salle-naissance" element={<ProtectedRoute allowedRoles={['medecin', 'sage_femme', 'super_admin']}><PartogrammePage /></ProtectedRoute>} />
         <Route path="salles" element={<ProtectedRoute allowedRoles={['medecin', 'infirmier', 'sage_femme', 'super_admin']}><SallesPage /></ProtectedRoute>} />
         <Route path="sage-femme" element={<ProtectedRoute allowedRoles={['sage_femme', 'super_admin']}><SageFemmePage /></ProtectedRoute>} />
+        <Route path="maternite" element={<ProtectedRoute allowedRoles={['medecin', 'sage_femme', 'super_admin']} requiredModule="gynecologie"><MaterniteDashboard /></ProtectedRoute>} />
+        <Route path="gardes" element={<ProtectedRoute allowedRoles={['super_admin', 'medecin', 'sage_femme', 'directeur_financier']}><GardesPage /></ProtectedRoute>} />
         <Route path="caisse" element={<ProtectedRoute allowedRoles={['caissier', 'comptable', 'super_admin']}><CashierPage /></ProtectedRoute>} />
         <Route path="pharmacie" element={<ProtectedRoute allowedRoles={['pharmacien', 'super_admin']} requiredModule="pharmacie"><PharmacyPage /></ProtectedRoute>} />
         <Route path="labo" element={<ProtectedRoute allowedRoles={['technicien_labo', 'super_admin']} requiredModule="laboratoire"><LabPage /></ProtectedRoute>} />

@@ -61,3 +61,46 @@ describe('générateurs PDF', () => {
     }));
   });
 });
+
+// ── Carnet de suivi de grossesse (multi-pages) ──
+import { buildCarnetCpnPdf } from './documents';
+
+describe('buildCarnetCpnPdf', () => {
+  const patient = { id: 'P-1', name: 'Fatoumata Camara', age: 28, gender: 'F' as const, phone: '622 00 00 00', bloodGroup: 'O+' };
+  const profile = { name: 'Clinique Test', city: 'Conakry', phone: '622 11 11 11' };
+  const episode = { ddr: '2026-09-20', dpa: '2027-06-27', openedAt: '2026-10-05T09:00:00', status: 'active' as const };
+  const schedule = [
+    { contact: 1, sa: 12, plannedDate: '2026-12-13', doneAt: '2026-12-13T09:00:00', status: 'done' },
+    { contact: 2, sa: 20, plannedDate: '2027-02-07', status: 'upcoming' },
+  ];
+
+  it('génère un PDF multi-pages valide avec le calendrier des contacts', () => {
+    const doc = buildCarnetCpnPdf({
+      patient, profile, episode, schedule,
+      contacts: [{ date: '2026-12-13T09:00:00', specialtyData: { typeCpn: 'CPN 1 (avant 12 SA)', sa: '12 SA', hu: '24 cm', bcf: '140', oedemes: 'Non', proteinesUrine: 'Négatif', conseils: 'Fer + acide folique, CPN 2 à 20 SA' } }],
+      gravida: 2, para: 1,
+      vatDoses: [{ dose: 'VAT 1', date: '2026-12-13' }],
+    });
+    expect(doc.dataUrl.startsWith('data:application/pdf')).toBe(true);
+    expect(doc.filename.includes('carnet')).toBe(true);
+    expect(doc.sizeBytes).toBeGreaterThan(10_000);
+  });
+
+  it('résumé de naissance inclus si épisode clos avec accouchement (gémellité)', () => {
+    const doc = buildCarnetCpnPdf({
+      patient, profile,
+      episode: { ...episode, status: 'closed' as const, issue: 'accouchement', closedAt: '2027-06-20T14:00:00' },
+      schedule,
+      contacts: [],
+      birth: {
+        date: '2027-06-20T14:00:00', outcome: 'Accouchement',
+        babies: [
+          { sexe: 'M', poids: '2600', apgar: '8/9', nom: 'Bébé 1' },
+          { sexe: 'F', poids: '2400', apgar: '7/9', nom: 'Bébé 2' },
+        ],
+      },
+    });
+    expect(doc.dataUrl.startsWith('data:application/pdf')).toBe(true);
+    expect(doc.sizeBytes).toBeGreaterThan(8_000);
+  });
+});

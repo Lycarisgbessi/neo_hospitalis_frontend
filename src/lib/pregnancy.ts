@@ -172,3 +172,65 @@ export function lostToFollowUp(
   }
   return result.sort((a, b) => b.lateDays - a.lateDays);
 }
+
+// ── Calendrier post-natal OMS (CPoN — 4 contacts : 24 h, J3, J7, 6 semaines) ──
+
+/** Contacts normatifs post-nataux OMS : jour de vie depuis la naissance. */
+export const POSTNATAL_CONTACTS = [
+  { contact: 'CPoN 1', day: 1 },   // 24 h
+  { contact: 'CPoN 2', day: 3 },   // J3
+  { contact: 'CPoN 3', day: 7 },   // fin 1ʳᵉ semaine
+  { contact: 'CPoN 4', day: 42 },  // 6ᵉ semaine
+] as const;
+
+export interface PostnatalRow {
+  contact: string;
+  day: number;
+  plannedDate: string;
+  doneAt?: string;
+  status: ContactStatus;
+}
+
+/**
+ * Calendrier post-natal d'une mère : contacts CPoN planifiés depuis la date de
+ * naissance, rapprochés des consultations `postpartum` réalisées.
+ * Rapprochement : `specialtyData.cponDay` (ex : 'J1', 'J3', 'J7', 'S6'/'42 j')
+ * OU par écart de dates ±1 jour autour du jour prévu.
+ */
+export function buildPostnatalSchedule(birthDate: string, postnatalConsults: CpnContactLike[]): PostnatalRow[] {
+  const birth = new Date(birthDate);
+  if (isNaN(birth.getTime())) return [];
+  return POSTNATAL_CONTACTS.map(({ contact, day }) => {
+    const planned = new Date(birth.getTime() + day * 86_400_000).toISOString().slice(0, 10);
+    const done = postnatalConsults.find(c => {
+      if (c.specialtyType !== 'postpartum') return false;
+      const dayStr = String((c.specialtyData as Record<string, unknown> | undefined)?.cponDay ?? '');
+      const dayNum = parseInt(dayStr.replace(/\D/g, ''), 10);
+      if (Number.isFinite(dayNum) && dayNum > 0 && Math.abs(dayNum - day) <= 1) return true;
+      // Dérivation par écart de dates (±1 jour autour du contact prévu)
+      const d = new Date(c.date);
+      if (isNaN(d.getTime())) return false;
+      const dayDiff = Math.round((new Date(c.date.slice(0, 10)).getTime() - new Date(planned).getTime()) / 86_400_000);
+      return Math.abs(dayDiff) <= 1;
+    });
+    const plannedPassed = new Date(planned).getTime() < Date.now();
+    const late = !done && plannedPassed && (Date.now() - new Date(planned).getTime()) / 86_400_000 > 14;
+    return {
+      contact,
+      day,
+      plannedDate: planned,
+      doneAt: done?.date,
+      status: done ? 'done' : (late ? 'late' : 'upcoming'),
+    };
+  });
+}
+
+/** Nombre de contacts post-nataux réalisés (X/4). */
+export function countDoneCpon(rows: PostnatalRow[]): number {
+  return rows.filter(r => r.status === 'done').length;
+}
+
+/** Prochain contact post-natal à réaliser (upcoming ou late). */
+export function nextCpon(rows: PostnatalRow[]): PostnatalRow | null {
+  return rows.find(r => r.status === 'upcoming' || r.status === 'late') ?? null;
+}

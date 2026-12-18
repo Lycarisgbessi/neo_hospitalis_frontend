@@ -31,6 +31,7 @@ export const OBSTETRIC_PACKAGES: Record<string, { label: string; fee: number }> 
   accouchementVb: { label: 'Forfait Accouchement — Voie Basse', fee: 350000 },
   cesarienne: { label: 'Forfait Césarienne', fee: 1200000 },
   cpon: { label: 'Forfait Consultation Post-Natale (CPoN)', fee: 20000 },
+  nouveauNeSup: { label: 'Forfait Nouveau-né supplémentaire (gémellité)', fee: 150000 },
 };
 
 export const INSURANCE_CATALOG: Record<string, number> = {
@@ -371,6 +372,8 @@ export interface Labor {
   status: 'active' | 'closed';
   measurements: LaborMeasurement[];
   babyBorn?: { sexe: 'M' | 'F'; poids: string; apgar1: string; apgar5: string; babyId?: string };
+  /** Naissance gémellaire : liste des nouveau-nés (préférée à babyBorn — compat rétro). */
+  babies?: { sexe: 'M' | 'F'; poids: string; apgar1: string; apgar5: string; name?: string; babyId?: string }[];
   outcome?: 'naissance' | 'cesarienne' | 'transfert';
 }
 
@@ -638,7 +641,7 @@ interface AppState {
   /** Audit GO : ajoute une mesure au partogramme (persistance immédiate). */
   addLaborMeasurement: (laborId: string, kind: LaborMeasurementKind, value: string, note?: string) => void;
   /** Audit GO : clôture le travail — archivé au dossier maternel comme 'partogramme'. */
-  closeLabor: (laborId: string, outcome: 'naissance' | 'cesarienne' | 'transfert', babyBorn?: Labor['babyBorn']) => void;
+  closeLabor: (laborId: string, outcome: 'naissance' | 'cesarienne' | 'transfert', babyBorn?: Labor['babyBorn'], babies?: Labor['babies']) => void;
   /** Audit GO : démarre un protocole d'urgence chronométré (steps depuis PROTOCOL_STEPS). */
   startEmergencyProtocol: (patientId: string, type: EmergencyProtocol['type']) => string;
   /** Audit GO : coche/décoche une étape du protocole (horodatage). */
@@ -717,6 +720,10 @@ interface AppState {
   declareLabLoss: (item: { name: string }, qty: number, kind: 'perte' | 'casse' | 'peremption', note?: string) => void;
   employees: Employee[];
   setEmployees: React.Dispatch<React.SetStateAction<Employee[]>>;
+  gardes: Garde[];
+  addGarde: (g: Omit<Garde, 'id' | 'createdBy'> & { createdBy?: string }) => void;
+  updateGarde: (id: string, patch: Partial<Garde>) => void;
+  removeGarde: (id: string) => void;
   careObjectives: CareObjective[];
   addCareObjectives: (patientId: string, patientName: string, labels: string[]) => void;
   completeCareObjective: (id: string, note?: string) => void;
@@ -870,7 +877,7 @@ const TENANT_SCOPED_SUFFIXES = new Set([
   'payments', 'appointments', 'beds', 'audit', 'labors', 'protocols',
   'pregnancies', 'pfEpisodes', 'episodes', 'serviceBudgets', 'pharmacyStock',
   'hospitalProfile', 'pricing', 'suppliers', 'stockMovements', 'ledger',
-  'labStock', 'labKits', 'labInventory', 'employees', 'careObjectives',
+  'labStock', 'labKits', 'labInventory', 'employees', 'careObjectives', 'gardes',
 ]);
 
 /** Slug du tenant courant, résolu depuis l'URL (/c/<slug>) — '' hors tenant. */
@@ -1032,6 +1039,19 @@ export interface Employee {
   paidMonths: string[];  // clés 'YYYY-MM' déjà payées (anti-double paye)
 }
 
+/** Garde du personnel maternité — planning 24/7 (relié au RH pour les primes). */
+export interface Garde {
+  id: string;
+  staffId: string;         // id du User (ou EMP-* si employé RH)
+  staffName: string;
+  role: string;            // 'medecin' | 'sage_femme' | 'infirmier' | …
+  date: string;            // 'YYYY-MM-DD'
+  shift: 'jour' | 'nuit' | 'garde_24h';
+  status: 'planifie' | 'effectue' | 'absent';
+  note?: string;
+  createdBy: string;
+}
+
 /** Objectif de soin / consigne infirmière (plan de suivi par patient hospitalisé). */
 export interface CareObjective {
   id: string;
@@ -1163,6 +1183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [labKits, setLabKits] = useLocalStorage<LabKit[]>('hospi_labKits', defaultLabKits);
   const [labInventory, setLabInventory] = useLocalStorage<InventoryEntry[]>('hospi_labInventory', []);
   const [employees, setEmployees] = useLocalStorage<Employee[]>('hospi_employees', []);
+  const [gardes, setGardes] = useLocalStorage<Garde[]>('hospi_gardes', []);
   const [careObjectives, setCareObjectives] = useLocalStorage<CareObjective[]>('hospi_careObjectives', []);
 
   /** Prix courant d'une action : tarif édité sinon défaut catalogue. */
@@ -1385,6 +1406,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCareObjectives(prev => [...prev, ...newOnes]);
     pushAudit('consignes', `${newOnes.length} objectif(s) de soin(s) — ${patientName}`);
   };
+
+  // ── Planning de gardes 24/7 (maternité) ──
+  const addGarde = (g: Omit<Garde, 'id' | 'createdBy'> & { createdBy?: string }) => {
+    setGardes(prev => [...prev, { ...g, id: generateId('GRD'), createdBy: g.createdBy || currentUser?.name || 'Planning' }]);
+    pushAudit('gardes', `Garde ${g.shift} du ${g.date} — ${g.staffName}`);
+  };
+  const updateGarde = (id: string, patch: Partial<Garde>) => {
+    setGardes(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x));
+  };
+  const removeGarde = (id: string) => {
+    setGardes(prev => prev.filter(x => x.id !== id));
+  };
+
   const completeCareObjective = (id: string, note?: string) => {
     setCareObjectives(prev => prev.map(o => o.id === id
       ? { ...o, status: 'done' as const, doneAt: new Date().toISOString(), doneBy: currentUser?.name || 'Infirmier(ère)', note }
@@ -1772,24 +1806,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       : l));
   };
 
-  const closeLabor = (laborId: string, outcome: 'naissance' | 'cesarienne' | 'transfert', babyBorn?: Labor['babyBorn']) => {
+  const closeLabor = (laborId: string, outcome: 'naissance' | 'cesarienne' | 'transfert', babyBorn?: Labor['babyBorn'], babies?: Labor['babies']) => {
     const labor = labors.find(l => l.id === laborId);
     if (!labor) return;
     setLabors(prev => prev.map(l => l.id === laborId
-      ? { ...l, status: 'closed' as const, closedAt: new Date().toISOString(), outcome, babyBorn }
+      ? { ...l, status: 'closed' as const, closedAt: new Date().toISOString(), outcome, babyBorn, ...(babies ? { babies } : {}) }
       : l));
-    // Archiver le partogramme complet au dossier maternel
+    // Archiver le partogramme complet au dossier maternel (gémellité : babies[])
     const record = {
       id: generateId('PARTO'),
       date: new Date().toISOString(),
       type: 'partogramme',
-      summary: `Partogramme — travail ${laborDuration(labor)} min — issue : ${outcome}`,
+      summary: `Partogramme — travail ${laborDuration(labor)} min — issue : ${outcome}${babies && babies.length > 1 ? ` — gémellité (${babies.length} bébés)` : ''}`,
       details: {
         openedAt: labor.openedAt,
         closedAt: new Date().toISOString(),
         outcome,
         measurements: labor.measurements,
         babyBorn,
+        babies: babies ?? (babyBorn ? [babyBorn] : undefined),
       },
     };
     setPatients(prev => prev.map(p => p.id === labor.patientId
@@ -2194,7 +2229,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pricing, getPricing, setPricing, suppliers, addSupplier, removeSupplier,
     stockMovements, recordStockMovement, ledger, addLedgerEntry,
     labStock, setLabStock, labKits, saveLabKit, removeLabKit, consumeLabKit, labInventory, addLabInventory, declareLabLoss,
-    employees, setEmployees, careObjectives, addCareObjectives, completeCareObjective,
+    employees, setEmployees, gardes, addGarde, updateGarde, removeGarde,
+    careObjectives, addCareObjectives, completeCareObjective,
     addAppointment, updateAppointment,
     patients, addPatient, updatePatient,
     consultations, addConsultation,

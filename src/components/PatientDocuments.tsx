@@ -2,17 +2,19 @@ import React from 'react';
 import { FileDown, FileText, Loader2 } from 'lucide-react';
 import { useApp, Patient } from '../context/AppContext';
 import {
-  buildDossierPdf, buildOrdonnancePdf, buildBonExamenPdf, buildResultatPdf,
+  buildDossierPdf, buildOrdonnancePdf, buildBonExamenPdf, buildResultatPdf, buildCarnetCpnPdf,
 } from '../lib/documents';
+import { buildContactSchedule, buildPostnatalSchedule } from '../lib/pregnancy';
 
 /**
  * Documentation officielle : section « Documents PDF » du dossier patient —
  * liste des documents générés (téléchargeables) + génération à la demande :
  * dossier médical complet, dernière ordonnance, dernier bon d'examen,
- * dernier résultat. Chaque PDF est STOCKÉ au dossier avec traçabilité.
+ * dernier résultat, carnet de suivi de grossesse. Chaque PDF est STOCKÉ au
+ * dossier avec traçabilité.
  */
 export function PatientDocuments({ patient }: { patient: Patient }) {
-  const { orders, consultations, storePatientPdf, hospitalProfile, currentUser } = useApp();
+  const { orders, consultations, storePatientPdf, hospitalProfile, currentUser, pregnancies, labors } = useApp();
   const [busy, setBusy] = React.useState<string | null>(null);
 
   const pdfs = (patient.medicalRecords || []).filter(r => r.type === 'pdf');
@@ -20,6 +22,25 @@ export function PatientDocuments({ patient }: { patient: Patient }) {
   const lastRx = [...myOrders].reverse().find(o => o.type === 'pharmacy');
   const lastExam = [...myOrders].reverse().find(o => ['lab', 'imagerie', 'nursing'].includes(o.type));
   const lastResult = (patient.medicalRecords || []).find(r => r.type === 'lab_result' || r.type === 'imagerie_result');
+
+  // Carnet CPN : épisode de grossesse de la patiente (actif OU clôturé avec accouchement)
+  const episode = pregnancies.find(e => e.patientId === patient.id && (e.status === 'active' || e.issue === 'accouchement'));
+  const cpnContacts = episode
+    ? (patient.history || [])
+        .map(id => consultations.find(c => c.id === id))
+        .filter(c => c && (c.specialtyType === 'cpn' || c.specialtyType === 'suivi'))
+        .sort((a, b) => new Date(a!.date).getTime() - new Date(b!.date).getTime())
+    : [];
+  const cpnSchedule = episode ? buildContactSchedule(episode.dpa || '', cpnContacts.map(c => ({ date: c!.date, specialtyType: c!.specialtyType, specialtyData: c!.specialtyData }))) : [];
+  const birthLabor = labors.find(l => l.patientId === patient.id && l.outcome === 'naissance' && l.status === 'closed');
+  const birthInfo = episode && episode.status === 'closed' && episode.issue === 'accouchement'
+    ? {
+        date: episode.closedAt || birthLabor?.closedAt || new Date().toISOString(),
+        outcome: 'Accouchement',
+        babies: (birthLabor?.babies?.map(b => ({ sexe: b.sexe, poids: b.poids, apgar: `${b.apgar1}/${b.apgar5}`, nom: b.name }))
+          ?? (birthLabor?.babyBorn ? [{ sexe: birthLabor.babyBorn.sexe, poids: birthLabor.babyBorn.poids, apgar: `${birthLabor.babyBorn.apgar1}/${birthLabor.babyBorn.apgar5}` }] : [])),
+      }
+    : undefined;
 
   const generate = (kind: string, fn: () => void) => {
     setBusy(kind);
@@ -76,6 +97,37 @@ export function PatientDocuments({ patient }: { patient: Patient }) {
         if (!lastResult) return;
         const doc = buildResultatPdf({ record: lastResult, patient, profile: hospitalProfile, realisePar: currentUser?.name });
         storePatientPdf(patient.id, { docType: 'resultat', ref: lastResult.id, filename: doc.filename, dataUrl: doc.dataUrl, sizeBytes: doc.sizeBytes });
+      },
+    },
+    {
+      key: 'carnet_cpn',
+      label: '📔 Carnet CPN (grossesse)',
+      disabled: !episode,
+      run: () => {
+        if (!episode) return;
+        const postnatalConsults = (patient.history || [])
+          .map(id => consultations.find(c => c.id === id))
+          .filter(c => c && c.specialtyType === 'postpartum')
+          .map(c => ({ date: c!.date, specialtyType: c!.specialtyType, specialtyData: c!.specialtyData }));
+        const birth = birthInfo ?? (birthLabor && birthLabor.outcome === 'naissance' ? {
+          date: birthLabor.closedAt || new Date().toISOString(),
+          outcome: 'Accouchement — Voie Basse',
+          babies: birthLabor.babies?.map(b => ({ sexe: b.sexe, poids: b.poids, apgar: `${b.apgar1}/${b.apgar5}`, nom: b.name }))
+            ?? (birthLabor.babyBorn ? [{ sexe: birthLabor.babyBorn.sexe, poids: birthLabor.babyBorn.poids, apgar: `${birthLabor.babyBorn.apgar1}/${birthLabor.babyBorn.apgar5}` }] : []),
+        } : undefined);
+        const doc = buildCarnetCpnPdf({
+          patient,
+          profile: hospitalProfile,
+          episode: { ddr: episode.ddr, dpa: episode.dpa, openedAt: episode.openedAt, status: episode.status, issue: episode.issue, closedAt: episode.closedAt },
+          schedule: cpnSchedule.map(r => ({ contact: r.contact, sa: r.sa, plannedDate: r.plannedDate, doneAt: r.doneAt, status: r.status })),
+          contacts: cpnContacts.map(c => ({ date: c!.date, specialtyData: c!.specialtyData })),
+          gravida: patient.gynecoTriage?.grossessesAnterieures,
+          para: patient.gynecoTriage?.parites,
+          vatDoses: patient.vatDoses,
+          birth,
+          doctorName: currentUser?.name,
+        });
+        storePatientPdf(patient.id, { docType: 'carnet_cpn', ref: episode.id, filename: doc.filename, dataUrl: doc.dataUrl, sizeBytes: doc.sizeBytes });
       },
     },
   ];

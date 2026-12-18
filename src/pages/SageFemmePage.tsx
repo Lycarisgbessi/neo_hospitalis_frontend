@@ -7,7 +7,7 @@ import { Badge } from '../components/ui/Badge';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/Dialog';
 import { Input } from '../components/ui/Input';
 import { useToast } from '../components/Toast';
-import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp } from '../lib/pregnancy';
+import { buildContactSchedule, countDoneContacts, nextContact, lostToFollowUp, buildPostnatalSchedule, countDoneCpon, nextCpon } from '../lib/pregnancy';
 
 /** Refonte : espace SAGE-FEMME — suivi des grossesses actives (calendrier OMS 8 contacts),
  *  patientes hospitalisées maternité (relevé de constantes) et actes de soins. */
@@ -25,7 +25,7 @@ interface VitalsEntry {
 const EMPTY_VITALS: VitalsEntry = { temperature: '', tension: '', heartRate: '', respiratoryRate: '', o2Saturation: '', weight: '', glucose: '', note: '' };
 
 export default function SageFemmePage() {
-  const { patients, orders, completeOrder, pushPatientRecord, currentUser, pregnancies, consultations } = useApp();
+  const { patients, orders, completeOrder, pushPatientRecord, currentUser, pregnancies, consultations, labors } = useApp();
   const toast = useToast();
 
   const [vitalsPatientId, setVitalsPatientId] = useState<string | null>(null);
@@ -40,6 +40,31 @@ export default function SageFemmePage() {
 
   // PDLV : patientes perdues de vue
   const pdlv = lostToFollowUp(activeEpisodes, patients);
+
+  // Suivi post-natal : naissances < 60 jours (épisode clos accouchement OU travail clos naissance)
+  const postnatalRows = (() => {
+    const births: { motherName: string; birthDate: string }[] = [];
+    for (const ep of pregnancies.filter(e => e.status === 'closed' && e.issue === 'accouchement' && e.closedAt)) {
+      const pat = patients.find(p => p.id === ep.patientId);
+      births.push({ motherName: pat?.name || patients.find(x => x.id === ep.patientId)?.name || 'Inconnue', birthDate: ep.closedAt! });
+    }
+    for (const l of labors.filter(x => x.status === 'closed' && x.outcome === 'naissance' && x.closedAt)) {
+      if (births.some(b => b.motherName === l.patientName)) continue;
+      births.push({ motherName: l.patientName, birthDate: l.closedAt! });
+    }
+    return births
+      .filter(b => Date.now() - new Date(b.birthDate).getTime() < 60 * 86_400_000)
+      .map(b => {
+        const mother = patients.find(p => p.name === b.motherName);
+        const cons = (mother?.history || [])
+          .map(id => consultations.find(c => c.id === id))
+          .filter(c => c && c.specialtyType === 'postpartum')
+          .map(c => ({ date: c!.date, specialtyType: c!.specialtyType, specialtyData: c!.specialtyData }));
+        const rows = buildPostnatalSchedule(b.birthDate, cons);
+        return { ...b, rows, done: countDoneCpon(rows), next: nextCpon(rows) };
+      })
+      .sort((a, b2) => new Date(b2.birthDate).getTime() - new Date(a.birthDate).getTime());
+  })();
 
   // Calendrier CPN d'une grossesse (via les consultations de la patiente)
   const cpnRow = (episode: typeof activeEpisodes[number]) => {
@@ -151,6 +176,39 @@ export default function SageFemmePage() {
                       </li>
                     );
                   })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Suivi post-natal — calendrier CPoN OMS (J1/J3/J7/S6) */}
+          <Card className="border-0 shadow-md ring-1 ring-orange-200">
+            <CardHeader className="bg-orange-500 rounded-t-xl text-white">
+              <CardTitle className="text-xl flex items-center"><Activity className="w-5 h-5 mr-2" /> Suivi post-natal — Calendrier CPoN 4 contacts</CardTitle>
+              <CardDescription className="text-orange-100">{postnatalRows.length} naissance(s) &lt; 60 j · J1 / J3 / J7 / 6ᵉ semaine</CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              {postnatalRows.length === 0 ? (
+                <div className="p-8 text-center">
+                  <p className="text-slate-500 font-medium">Aucune naissance récente à suivre.</p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {postnatalRows.map((row, i) => (
+                    <li key={i} className="p-4 bg-white">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <p className="font-bold text-slate-900">{row.motherName}</p>
+                        <Badge variant={row.next?.status === 'late' ? 'destructive' : row.done === 4 ? 'success' : 'warning'} className="text-[10px]">{row.done}/4 CPoN</Badge>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Accouchement : {new Date(row.birthDate).toLocaleDateString('fr-FR')}
+                        {row.next ? ` · Prochaine : ${row.next.contact} (J${row.next.day}) — ${new Date(row.next.plannedDate).toLocaleDateString('fr-FR')}` : ' · Calendrier terminé'}
+                      </p>
+                      {row.next?.status === 'late' && (
+                        <p className="text-[11px] font-bold text-red-600 mt-1">⚠ CPoN en retard — à relancer</p>
+                      )}
+                    </li>
+                  ))}
                 </ul>
               )}
             </CardContent>

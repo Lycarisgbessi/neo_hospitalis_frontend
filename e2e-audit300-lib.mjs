@@ -34,7 +34,7 @@ export function makeReport(title) {
   return { results, step, bilan };
 }
 
-export async function makeBrowser({ url = "http://localhost:3000/" } = {}) {
+export async function makeBrowser({ url = process.env.E2E_URL || "http://localhost:3000/" } = {}) {
   const profileDir = join(tmpdir(), "hospi-audit300-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6));
   mkdirSync(profileDir, { recursive: true });
   const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [
