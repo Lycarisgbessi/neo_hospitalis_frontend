@@ -23,7 +23,7 @@ const STAFF_ROLES: { id: UserRole; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { architectureMode, activeModules, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog, tenants, tenant, tenantSlug , beds, addBed, removeBed, getPricing, setPricing } = useApp();
+  const { architectureMode, activeModules, clearStaffServices, setArchitectureMode, setActiveModules, serviceBudgets, setServiceBudgets, resetAllData, hospitalProfile, setHospitalProfile, users, currentUser, registerUser, deleteAccount, exportBackup, importBackup, patients, mergePatients, archiveOldData, changePassword, auditLog, tenants, tenant, tenantSlug , beds, addBed, removeBed, getPricing, setPricing } = useApp();
   const toast = useToast();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<ServiceBudgets>(serviceBudgets);
@@ -43,6 +43,7 @@ export default function SettingsPage() {
     lab: 'Laboratoire (par examen)',
     imagerie: 'Imagerie (par acte)',
     nursing: 'Acte de soins infirmiers',
+    hospitalisation: 'Hospitalisation (forfait admission)',
   };
   // Sécurité du compte : changement de mot de passe par l'utilisateur connecté
   const [pwdOld, setPwdOld] = useState('');
@@ -145,7 +146,11 @@ export default function SettingsPage() {
   };
 
   const handleModeChange = () => {
-    setArchitectureMode(architectureMode === 'clinic' ? 'polyclinic' : 'clinic');
+    const next = architectureMode === 'clinic' ? 'polyclinic' : 'clinic';
+    setArchitectureMode(next);
+    // Logique polyclinique : en mode Clinique (parcours unifié), les affectations
+    // de service des médecins sont effacées pour ne pas cloisonner les files.
+    if (next === 'clinic') clearStaffServices();
   };
 
   const handleBudgetChange = (service: string, value: string) => {

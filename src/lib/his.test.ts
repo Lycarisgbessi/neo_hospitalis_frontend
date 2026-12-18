@@ -49,3 +49,32 @@ describe('isAppointmentLate', () => {
     expect(isAppointmentLate('2099-01-01')).toBe(false);
   });
 });
+
+// ── Logique polyclinique : lit ↔ service ──
+import { bedAcceptsService } from './his';
+
+describe('bedAcceptsService (polyclinic)', () => {
+  it('lit_gyneco réservé à la gynécologie', () => {
+    expect(bedAcceptsService('lit_gyneco', 'gynecologie')).toBe(true);
+    expect(bedAcceptsService('lit_gyneco', 'pediatrie')).toBe(false);
+    expect(bedAcceptsService('lit_gyneco', 'general')).toBe(false);
+    expect(bedAcceptsService('lit_gyneco', 'cardiologie')).toBe(false);
+  });
+
+  it('lit_pediatrie réservé à la pédiatrie', () => {
+    expect(bedAcceptsService('lit_pediatrie', 'pediatrie')).toBe(true);
+    expect(bedAcceptsService('lit_pediatrie', 'gynecologie')).toBe(false);
+  });
+
+  it('lit_standard et lit_reanimation accueillent tous les services', () => {
+    for (const service of ['general', 'gynecologie', 'pediatrie', 'cardiologie', 'chirurgie']) {
+      expect(bedAcceptsService('lit_standard', service)).toBe(true);
+      expect(bedAcceptsService('lit_reanimation', service)).toBe(true);
+    }
+  });
+
+  it('service vide ou inconnu → lits non spécialisés uniquement', () => {
+    expect(bedAcceptsService('lit_standard', '')).toBe(true);
+    expect(bedAcceptsService('lit_gyneco', '')).toBe(false);
+  });
+});

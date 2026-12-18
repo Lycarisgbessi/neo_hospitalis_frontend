@@ -138,7 +138,7 @@ export function applyDictatedOrders(
  * consultation (fix 7 : useMemo sur les états dérivés chauds).
  */
 export function useConsultationWorkflow(selectedPatientId: string | null) {
-  const { patients, orders, currentUser, activeModules, addOrder, cancelOrder, renewOrder, getPricing } = useApp();
+  const { patients, orders, currentUser, activeModules, addOrder, cancelOrder, renewOrder, getPricing, architectureMode } = useApp();
 
   /** File du médecin : payés d'abord, filtrés par service (polyclinique), actifs avant traités, urgences gynéco/pédiatrie gérées par la page. */
   const myPatients = useMemo(
@@ -147,7 +147,9 @@ export function useConsultationWorkflow(selectedPatientId: string | null) {
         if (p.status === 'deceased') return false;
         if (p.status === 'waiting_payment' && !p.paymentDeferred) return false;
         if (!p.consultationFeePaid && !p.paymentDeferred) return false;
-        const myService = currentUser?.service?.trim().toLowerCase();
+        // Cloisonnement polyclinique uniquement — en mode Clinic (parcours unifié)
+        // le filtre par service résiduel est ignoré.
+        const myService = architectureMode === 'polyclinic' ? currentUser?.service?.trim().toLowerCase() : '';
         if (myService && myService !== 'general' && myService !== p.targetService.trim().toLowerCase()) {
           return false;
         }
@@ -157,7 +159,7 @@ export function useConsultationWorkflow(selectedPatientId: string | null) {
         Number(a.status === 'treated') - Number(b.status === 'treated') ||
         (a.arrivalTime ?? '').localeCompare(b.arrivalTime ?? '')
       ),
-    [patients, currentUser?.service]
+    [patients, currentUser?.service, architectureMode]
   );
 
   const selectedPatient = useMemo(

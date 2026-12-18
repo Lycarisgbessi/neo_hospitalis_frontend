@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp, Patient, Order, generateId, PRICING_CATALOG, OrderType, Appointment, BED_TYPE_LABELS } from '../context/AppContext';
-import { hasAppointmentConflict, isAppointmentLate } from '../lib/his';
+import { hasAppointmentConflict, isAppointmentLate , bedAcceptsService } from '../lib/his';
 import { useAI } from '../context/AIContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -138,6 +138,9 @@ export default function ReceptionPage() {
   const [bedTargetId, setBedTargetId] = useState('');
   const [bedPatientId, setBedPatientId] = useState('');
   const freeBeds = beds.filter(b => b.status === 'free');
+  // Logique polyclinique : ne proposer que les lits compatibles avec le service du patient
+  const bedService = patients.find(p => p.id === bedPatientId)?.targetService || '';
+  const compatibleBeds = freeBeds.filter(b => bedAcceptsService(b.type, bedService));
 
   // Mode d'admission : consultation (standard) ou accès direct aux examens
   const [admissionMode, setAdmissionMode] = useState<AdmissionMode>('consultation');
@@ -927,10 +930,10 @@ export default function ReceptionPage() {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="bed-target" className="text-xs font-semibold text-slate-500 block mb-1">Lit libre</label>
+                  <label htmlFor="bed-target" className="text-xs font-semibold text-slate-500 block mb-1">Lit libre {bedService && <span className="text-cyan-700">— compatibles {bedService}</span>}</label>
                   <select id="bed-target" value={bedTargetId} onChange={e => setBedTargetId(e.target.value)} className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm">
                     <option value="">Sélectionner…</option>
-                    {freeBeds.map(b => <option key={b.id} value={b.id}>{b.id} — {b.room} ({BED_TYPE_LABELS[b.type]})</option>)}
+                    {compatibleBeds.map(b => <option key={b.id} value={b.id}>{b.id} — {b.room} ({BED_TYPE_LABELS[b.type]})</option>)}
                   </select>
                 </div>
                 <Button

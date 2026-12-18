@@ -119,6 +119,20 @@ await b.clickBtn("Affecter"); await b.sleep(700);
 const occupiedAfter = Number(await b.evalP(`(${K('beds')}||[]).filter(bd => bd.status === 'occupied').length`));
 step("F19", "GARDE anti-double affectation : 1 lit/patient + trace d'audit", occupiedAfter === occupiedBefore && await b.evalP(`(${K('audit')}||[]).some(a => a.action === 'lits' && a.detail.includes('déjà'))`), `lits=${occupiedBefore}→${occupiedAfter}`);
 
+// Logique polyclinique : l'hospitalisation est FACTURÉE (forfait admission 50 000)
+const hospOrders = await b.evalP(`JSON.stringify((${K('orders')}||[]).filter(o => o.type === 'hospitalization').map(o => ({ fee: o.fee, st: o.status, pid: (o.patientId || '').slice(-6) })))`);
+const admObjId = await b.evalP(`(${K('patients')}||[]).filter(p => p.name === 'FUL-Dupont').map(p => p.id.slice(-6) + '/' + p.status)`);
+console.log("DBG hosp orders:", hospOrders, "| ADM-Obj:", admObjId);
+const hospOrder = await b.evalP(`(${K('orders')}||[]).find(o => o.patientId === (${K('patients')}||[]).find(p => p.name === 'FUL-Dupont')?.id && o.type === 'hospitalization')`);
+step("F19b", "Forfait Hospitalisation facturé à l'admission (50 000 GNF, ordre à la caisse)", Boolean(hospOrder) && Number(hospOrder?.fee) === 50000 && hospOrder?.status === 'pending', `fee=${hospOrder?.fee}, st=${hospOrder?.status}, all=${hospOrders}`);
+
+// Logique polyclinique : le select « Lit libre » ne propose que les lits
+// COMPATIBLES avec le service du patient sélectionné (ADM-Obj = général →
+// pas de lit_gyneco/lit_pediatrie dans les options)
+const bedOptions = await b.evalP(`JSON.stringify([...document.getElementById('bed-target').options].map(o => o.value).filter(Boolean))`);
+const gynecoOffered = await b.evalP(`[...document.getElementById('bed-target').options].some(o => o.value.includes('G') && o.value.startsWith('LIT-G'))`);
+step("F19c", "GARDE lit↔service : select ne propose que les lits compatibles (général → pas de lit gynéco)", bedOptions.length > 0 && !gynecoOffered, `options=${bedOptions}`);
+
 // ── §5. Laboratoire : kits, rupture, inventaire, pertes ──
 await payer(b, "FUL-Keita").catch(() => {}); // déjà payé — no-op si file vide
 await createAccount(b, "Technicien Laboratoire", "FUL-Lab", "demo1234");

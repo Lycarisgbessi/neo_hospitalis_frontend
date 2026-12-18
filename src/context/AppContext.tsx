@@ -1,4 +1,5 @@
 import { plannedContactDate, type EpisodeIssue } from '../lib/pregnancy';
+import { bedAcceptsService } from '../lib/his';
 import { PROTOCOL_STEPS } from '../lib/partogramme';
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 
@@ -19,6 +20,7 @@ export const PRICING_CATALOG: Record<string, number> = {
   pharmacy: 0, 
   lab: 100000,
   imagerie: 250000,
+  hospitalisation: 50000,
   nursing: 20000,
 };
 
@@ -684,6 +686,7 @@ interface AppState {
   startConsultation: (patientId: string) => void;
   /** Fix #19 : changement de mot de passe par l'utilisateur connecté. */
   changePassword: (userId: string, oldPwd: string, newPwd: string) => boolean;
+  clearStaffServices: () => void;
   /** Fix C1 : sortie d'hospitalisation — status treated + entrée de séjour au dossier. */
   dischargePatient: (id: string, note?: string, opts?: { issue?: 'gueri' | 'transfert'; diagnosis?: string }) => void;
   /** Refonte flux : hospitalise SANS clôturer — la consultation continue, diagnostic à venir. */
@@ -1431,6 +1434,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const findUserByName = (name: string) =>
     users.find(u => u.name.trim().toLowerCase() === name.trim().toLowerCase());
   const getUserById = (id: string) => users.find(u => u.id === id);
+  // Logique polyclinique : à la bascule en mode Clinique (parcours unifié), les
+  // affectations de service des médecins sont effacées — sinon le cloisonnement
+  // résiduel filtrerait les files en mode clinic.
+  const clearStaffServices = () => {
+    setUsers(prev => prev.map(u => u.service ? { ...u, service: undefined } : u));
+    setCurrentUser(prev => prev && prev.service ? { ...prev, service: undefined } : prev);
+    pushAudit('architecture', 'Mode Clinique — affectations de service effacées');
+  };
   // Fix A1 : suppression de compte réservée au super_admin (la page Settings l'est déjà).
   // Si le compte supprimé est celui connecté, on déconnecte proprement.
   const deleteAccount = (id: string) => {
@@ -1527,7 +1538,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       : p));
     // Ouvrir l'épisode de soins s'il n'existe pas (continuité de la prise en charge)
     openCareEpisode(patientId, 'Hospitalisation');
-    pushAudit('hospitalisation', `Admission — ${patient.name}`);
+    // Logique polyclinique : l'hospitalisation elle-même est FACTURÉE (forfait
+    // admission, tarif éditable « hospitalisation ») — l'ordre part à la caisse.
+    const existingHospOrder = orders.some(o => o.patientId === patientId && o.type === 'hospitalization' && ['pending', 'paid'].includes(o.status));
+    if (!existingHospOrder) {
+      addOrder({
+        id: generateId('ORD'),
+        patientId,
+        type: 'hospitalization',
+        details: 'Forfait Hospitalisation — admission',
+        fee: getPricing('hospitalisation'),
+        status: 'pending',
+        date: new Date().toISOString(),
+        prescribedBy: currentUser?.name || 'Hospitalisation',
+      });
+    }
+    pushAudit('hospitalisation', `Admission — ${patient.name} — forfait ${getPricing('hospitalisation')} GNF`);
   };
 
   // Refonte flux : point d'entrée UNIQUE d'écriture au dossier médical
@@ -1988,6 +2014,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pushAudit('lits', `Affectation refusée : ${patient.name} occupe déjà le lit ${alreadyInBed.id} (${alreadyInBed.room})`);
       return;
     }
+    // Logique polyclinique : cohérence type de lit ↔ service (lit_gyneco → gynéco,
+    // lit_pediatrie → pédiatrie ; standard/réanimation accueillent tous les services)
+    if (bed && !bedAcceptsService(bed.type, patient.targetService)) {
+      pushAudit('lits', `Affectation refusée : lit ${bed.id} (${BED_TYPE_LABELS[bed.type] || bed.type}) incompatible avec le service ${patient.targetService} — ${patient.name}`);
+      return;
+    }
     setBeds(prev => prev.map(b => b.id === bedId && b.status === 'free'
       ? { ...b, status: 'occupied', patientId: patient.id, patientName: patient.name, since: new Date().toISOString() }
       : b));
@@ -2251,7 +2283,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     serviceBudgets, setServiceBudgets,
     pharmacyStock, updateStockItem, setPharmacyStock,
     hospitalProfile, setHospitalProfile,
-    startConsultation, changePassword,
+    startConsultation, changePassword, clearStaffServices,
     resetAllData
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [

@@ -54,3 +54,21 @@ export function isAppointmentLate(date: string): boolean {
   const today = new Date().toISOString().slice(0, 10);
   return date < today;
 }
+
+// ── Logique polyclinique : cohérence type de lit ↔ service d'hospitalisation ──
+
+/** Type de lit (mapping structurel avec Bed['type']). */
+export type BedTypeLike = 'lit_standard' | 'lit_gyneco' | 'lit_pediatrie' | 'lit_reanimation';
+
+/**
+ * Un lit de ce type peut-il accueillir un patient hospitalisé de ce service ?
+ * Norme polyclinique : lit_gyneco → gynécologie/maternité uniquement ;
+ * lit_pediatrie → pédiatrie uniquement ; lit_standard et lit_reanimation
+ * (urgences/vigilance) accueillent tous les services.
+ */
+export function bedAcceptsService(bedType: BedTypeLike, targetService: string): boolean {
+  const service = (targetService || '').trim().toLowerCase();
+  if (bedType === 'lit_gyneco') return service === 'gynecologie';
+  if (bedType === 'lit_pediatrie') return service === 'pediatrie';
+  return true; // lit_standard / lit_reanimation
+}
